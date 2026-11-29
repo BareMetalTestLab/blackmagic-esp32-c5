@@ -50,3 +50,10 @@ void bmcloud_ws_fw_transfer_reset(bmcloud_ws_t* ws);
 
 /* Ack cumulative bytes taken from the transfer; paces the server window */
 void bmcloud_ws_fw_transfer_ack(bmcloud_ws_t* ws, uint32_t transfer_id, uint64_t received_bytes);
+
+/* RTT stream (server opens by peripheral name "rtt0", payloads both ways).
+ * Downlink lands in the RTT receive path directly; for the uplink: */
+bool bmcloud_ws_stream_active(bmcloud_ws_t* ws);                        // true while open
+void bmcloud_ws_stream_feed(bmcloud_ws_t* ws, const uint8_t* data, size_t len); // queue target→server bytes
+/* Drive the RTT stream from the job loop: attach on open, poll, release */
+void bmcloud_ws_stream_poll(bmcloud_ws_t* ws);

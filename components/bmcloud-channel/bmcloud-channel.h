@@ -36,7 +36,10 @@ typedef enum
     BmChannelServerTransferBegin, // firmware download begins
     BmChannelServerTransferChunk, // one 8–16 KB slice of the firmware
     BmChannelServerTransferEnd,   // all chunks sent
-    BmChannelServerOther,         // stream frames, not spoken by this firmware yet
+    BmChannelServerStreamOpen,    // server opens a peripheral stream
+    BmChannelServerStreamData,    // payload toward the peripheral
+    BmChannelServerStreamClose,   // server ends the stream
+    BmChannelServerOther,         // unknown kinds, skipped per the contract
 } BmChannelServerKindType;
 
 /* Decoded Job push; the firmware follows as a transfer on the same channel */
@@ -73,6 +76,21 @@ typedef struct
             size_t         data_len; // valid until the next bmchannel_decode call
         } chunk;
         BmChannelTransferInfoType end;
+        struct // StreamOpen
+        {
+            uint32_t stream_id;
+            char     peripheral[16 + 1];
+        } open;
+        struct // StreamData: data points into the decode buffer, like chunk
+        {
+            uint32_t       stream_id;
+            const uint8_t* data;
+            size_t         data_len;
+        } stream;
+        struct // StreamClose
+        {
+            uint32_t stream_id;
+        } close;
     } as;
 } BmChannelServerMsgType;
 
@@ -94,6 +112,13 @@ int bmchannel_encode_transfer_ack(
     uint64_t received_bytes, // cumulative; paces the server's send window
     uint8_t* buf,
     size_t   size);
+int bmchannel_encode_stream_data(
+    uint32_t      stream_id,
+    uint64_t      timestamp_us, // stamped at the source
+    const uint8_t* data,
+    size_t        len,
+    uint8_t*      buf,
+    size_t        size);
 
 /* Decode one server frame; false when the frame is malformed */
 bool bmchannel_decode(const uint8_t* buf, size_t len, BmChannelServerMsgType* out);

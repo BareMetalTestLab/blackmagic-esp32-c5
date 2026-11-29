@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <target.h>
 
 #define FLASHER_DEFAULT_BASE_ADDR 0x08000000 // default ARM Cortex-M flash base
 
@@ -22,6 +23,14 @@ typedef enum
  * lock_wait_ms bounds the wait while another flash operation is running.
  * On any error the target is already released, flasher_abort() is not needed. */
 JustFlasherError just_flasher_begin(bool use_swd, uint32_t lock_wait_ms);
+
+/* RTT stream ownership: scan, attach and resume the target for the cloud
+ * stream. just_flasher_begin() fails fast for the whole duration — flashing
+ * is not allowed while the stream holds the target. Returns NULL when the
+ * target could not be taken. */
+target_s* just_flasher_stream_begin(uint32_t lock_wait_ms);
+void      just_flasher_stream_end(void);
+bool      just_flasher_stream_active(void);
 
 /* Erase length bytes at addr, length == 0 erases the whole main flash bank */
 JustFlasherError just_flasher_erase(uint32_t addr, size_t length);

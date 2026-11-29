@@ -71,15 +71,49 @@ int bmchannel_encode_transfer_ack(uint32_t transfer_id, uint64_t received_bytes,
     return encode_envelope(&msg, buf, size);
 }
 
-/* Zero-copy view of a TransferChunk payload: the data field has no max_size
- * in nanopb.options, so nanopb hands it to this callback. The decode input is
- * a contiguous buffer, so the span is recorded where the bytes already sit
- * and simply skipped. Multiple invocations extend the same span. */
+/* Zero-copy view of a bytes payload (TransferChunk.data, StreamData.data):
+ * the field has no max_size in nanopb.options, so nanopb hands it to this
+ * callback. The decode input is a contiguous buffer, so the span is recorded
+ * where the bytes already sit and simply skipped. */
 typedef struct
 {
     const uint8_t* start;
     size_t         len;
 } chunk_span_t;
+
+/* StreamData payload written straight from the caller's buffer */
+static bool stream_payload_encode(pb_ostream_t* stream, const pb_field_t* field, void* const* arg)
+{
+    const chunk_span_t* span = (const chunk_span_t*) *arg;
+    if (!pb_encode_tag_for_field(stream, field))
+        return false;
+    if (!pb_encode_varint(stream, span->len))
+        return false;
+    return pb_write(stream, span->start, span->len);
+}
+
+int bmchannel_encode_stream_data(uint32_t       stream_id,
+                                 uint64_t       timestamp_us,
+                                 const uint8_t* data,
+                                 size_t         len,
+                                 uint8_t*       buf,
+                                 size_t         size)
+{
+    if (data == NULL && len > 0)
+        return -1;
+
+    chunk_span_t span = {.start = data, .len = len};
+
+    bmcloud_DeviceMessage msg                     = bmcloud_DeviceMessage_init_zero;
+    msg.which_msg                                 = bmcloud_DeviceMessage_stream_data_tag;
+    msg.msg.stream_data.stream_id                 = stream_id;
+    msg.msg.stream_data.timestamp_us              = timestamp_us;
+    msg.msg.stream_data.which_payload             = bmcloud_StreamData_data_tag;
+    msg.msg.stream_data.payload.data.funcs.encode = stream_payload_encode;
+    msg.msg.stream_data.payload.data.arg          = &span;
+
+    return encode_envelope(&msg, buf, size);
+}
 
 static bool chunk_peek(pb_istream_t* stream, const pb_field_t* field, void** arg)
 {
@@ -109,14 +143,27 @@ static bool chunk_peek(pb_istream_t* stream, const pb_field_t* field, void** arg
 /* nanopb wipes a oneof member before decoding it, so a callback set inside
  * the union does not survive. The submsg_callback option gives ServerMessage
  * a message-level hook that runs after the wipe and before the fields: arm
- * the payload callback there. */
-static bool chunk_arm(pb_istream_t* stream, const pb_field_t* field, void** arg)
+ * the payload callback there, for whichever submessage arrived. */
+static bool payload_arm(pb_istream_t* stream, const pb_field_t* field, void** arg)
 {
     (void) stream;
-    bmcloud_TransferChunk* chunk = (bmcloud_TransferChunk*) field->pData;
-    chunk->data.funcs.decode     = chunk_peek;
-    chunk->data.arg              = *arg;
-    return true;
+    if (field->tag == bmcloud_ServerMessage_stream_data_tag)
+    {
+        bmcloud_StreamData* sd        = (bmcloud_StreamData*) field->pData;
+        sd->payload.data.funcs.decode = chunk_peek;
+        sd->payload.data.arg          = *arg;
+        return true;
+    }
+    if (field->tag == bmcloud_ServerMessage_transfer_chunk_tag)
+    {
+        bmcloud_TransferChunk* chunk = (bmcloud_TransferChunk*) field->pData;
+        chunk->data.funcs.decode     = chunk_peek;
+        chunk->data.arg              = *arg;
+        return true;
+    }
+    // a new submsg_callback field without a branch here would be armed at a
+    // wrong offset: refuse the frame instead of corrupting the union
+    return false;
 }
 
 bool bmchannel_decode(const uint8_t* buf, size_t len, BmChannelServerMsgType* out)
@@ -128,7 +175,7 @@ bool bmchannel_decode(const uint8_t* buf, size_t len, BmChannelServerMsgType* ou
     bmcloud_ServerMessage bm = bmcloud_ServerMessage_init_zero;
 
     chunk_span_t span      = {0};
-    bm.cb_msg.funcs.decode = chunk_arm;
+    bm.cb_msg.funcs.decode = payload_arm;
     bm.cb_msg.arg          = &span;
 
     pb_istream_t stream = pb_istream_from_buffer(buf, len);
@@ -179,6 +226,25 @@ bool bmchannel_decode(const uint8_t* buf, size_t len, BmChannelServerMsgType* ou
     case bmcloud_ServerMessage_transfer_end_tag:
         out->kind               = BmChannelServerTransferEnd;
         out->as.end.transfer_id = bm.msg.transfer_end.transfer_id;
+        break;
+
+    case bmcloud_ServerMessage_stream_open_tag:
+        out->kind              = BmChannelServerStreamOpen;
+        out->as.open.stream_id = bm.msg.stream_open.stream_id;
+        copy_bounded(out->as.open.peripheral, sizeof(out->as.open.peripheral), bm.msg.stream_open.peripheral);
+        break;
+
+    case bmcloud_ServerMessage_stream_data_tag:
+        out->kind                = BmChannelServerStreamData;
+        out->as.stream.stream_id = bm.msg.stream_data.stream_id;
+        // points into the decode input; valid until the next decode call
+        out->as.stream.data     = span.start != NULL ? span.start : buf;
+        out->as.stream.data_len = span.len;
+        break;
+
+    case bmcloud_ServerMessage_stream_close_tag:
+        out->kind               = BmChannelServerStreamClose;
+        out->as.close.stream_id = bm.msg.stream_close.stream_id;
         break;
 
     default:

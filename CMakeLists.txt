@@ -8,6 +8,10 @@ add_definitions(-DNO_LIBOPENCM3)
 add_definitions(-DENABLE_RTT=1)
 # GDB server over USB-CDC, shares the console port
 add_definitions(-DENABLE_USB_GDB=1)
+# nanopb 0.4.9 wipes decode callbacks inside oneofs (GHSA-p24j-vqcp-x988);
+# StreamData.payload.data is one, armed via submsg_callback on a fresh union.
+# Without this the server→device stream payload decodes as 0 bytes.
+add_definitions(-DPB_ENABLE_UNSAFE_DECODE_ONEOF_CALLBACKS=1)
 # Serial bridge UART0 <-> LP UART
 # add_definitions(-DENABLE_UART_SERIAL=1)
 

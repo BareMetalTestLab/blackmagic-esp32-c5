@@ -13,7 +13,7 @@
 
 #define RTT_RX_BUFFER_SIZE 512
 #define RTT_TX_BUFFER_SIZE 2048
-#define TAG "rtt_if"
+#define TAG                "rtt_if"
 
 /*********************************************************************
  *
@@ -33,6 +33,10 @@ static size_t  rtt_tx_buffer_index = 0;
 /* External network interface - RTT uses separate port */
 extern bool network_rtt_connected(void);
 extern void network_rtt_send(uint8_t* buffer, size_t size);
+
+/* bmcloud stream sink */
+extern bool bmcloud_rtt_connected(void);
+extern void bmcloud_rtt_send(const uint8_t* buffer, size_t size);
 
 #ifdef ENABLE_USB_GDB
 /* GDB over UART */
@@ -177,7 +181,7 @@ uint32_t rtt_write(const uint32_t channel, const char* buf, uint32_t len)
 #ifdef ENABLE_USB_GDB
         || uart_rtt_connected()
 #endif
-    )
+        || bmcloud_rtt_connected())
     {
         /* Buffer the data */
         for (uint32_t i = 0; i < len; i++)
@@ -193,6 +197,8 @@ uint32_t rtt_write(const uint32_t channel, const char* buf, uint32_t len)
                 else if (uart_rtt_connected())
                     uart_rtt_send(rtt_tx_buffer, rtt_tx_buffer_index);
 #endif
+                if (bmcloud_rtt_connected())
+                    bmcloud_rtt_send(rtt_tx_buffer, rtt_tx_buffer_index);
                 rtt_tx_buffer_index = 0;
             }
         }
@@ -217,6 +223,8 @@ void rtt_flush(void)
         else if (uart_rtt_connected())
             uart_rtt_send(rtt_tx_buffer, rtt_tx_buffer_index);
 #endif
+        if (bmcloud_rtt_connected())
+            bmcloud_rtt_send(rtt_tx_buffer, rtt_tx_buffer_index);
         rtt_tx_buffer_index = 0;
     }
 }

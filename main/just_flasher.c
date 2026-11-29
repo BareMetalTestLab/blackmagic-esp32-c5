@@ -18,6 +18,7 @@ static SemaphoreHandle_t s_lock   = NULL;
 static target_s*         s_target = NULL;
 static bool              s_held   = false;  // lock + NoAckMode owned by the current operation
 static bool              s_wrote  = false;  // flasher_write() was called, end() must flush
+static bool              s_stream = false;  // the cloud RTT stream owns the target
 
 /* Reset the target through the gdb glue and wait for the gdb server
  * to let go of its attached targets */
@@ -56,10 +57,68 @@ static void flasher_release_early(void)
     xSemaphoreGive(s_lock);
 }
 
+target_s* just_flasher_stream_begin(uint32_t lock_wait_ms)
+{
+    if (s_lock == NULL)
+        s_lock = xSemaphoreCreateMutexStatic(&s_lock_mem);
+
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(lock_wait_ms)) != pdTRUE)
+        return NULL;
+
+    s_target = NULL;
+    s_wrote  = false;
+    s_held   = true;
+
+    char pkt_enable_noack[] = "$QStartNoAckMode#B0";
+    gdb_glue_receive((uint8_t*) pkt_enable_noack, sizeof(pkt_enable_noack));
+
+    flasher_gdb_reset();
+
+    ESP_LOGI(TAG, "Scanning via SWD...");
+    if (!adiv5_swd_scan())
+    {
+        ESP_LOGE(TAG, "No target found");
+        flasher_release_early();
+        return NULL;
+    }
+
+    s_target = target_attach_n(1, NULL);
+    if (!s_target)
+    {
+        ESP_LOGE(TAG, "Failed to attach to target");
+        flasher_gdb_reset();
+        flasher_release_early();
+        return NULL;
+    }
+
+    // RTT reads a running target: a halted one produces nothing
+    target_halt_resume(s_target, false);
+
+    s_stream = true;
+    ESP_LOGI(TAG, "Target attached for the RTT stream");
+    return s_target;
+}
+
+void just_flasher_stream_end(void)
+{
+    if (!s_stream)
+        return;
+    s_stream = false;
+    flasher_release();
+}
+
+bool just_flasher_stream_active(void)
+{
+    return s_stream;
+}
+
 JustFlasherError just_flasher_begin(bool use_swd, uint32_t lock_wait_ms)
 {
     if (s_lock == NULL)
         s_lock = xSemaphoreCreateMutexStatic(&s_lock_mem); // If first begin create Mutex
+
+    if (s_stream)
+        return JustFlasherErrBusy;  // the RTT stream owns the target
 
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(lock_wait_ms)) != pdTRUE)
         return JustFlasherErrBusy;

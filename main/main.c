@@ -11,7 +11,6 @@
 #include "network-gdb.h"
 #include "network-http.h"
 #include "network-serial.h"
-#include "network-bmcloud.h"
 #ifdef ENABLE_UART_SERIAL
 #    include "uart-serial.h"
 #endif
@@ -131,7 +130,6 @@ void app_main(void)
     // RTT server on UART1
     uart_rtt_server_init();
 #endif
-    network_bmcloud_init();
     network_http_server_init();
 #ifdef ENABLE_UART_SERIAL
     // Serial bridge UART0 <-> LP UART (replaces the TCP serial server on port 2347)

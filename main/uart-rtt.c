@@ -40,7 +40,6 @@ void uart_rtt_send(uint8_t* buffer, size_t size)
         return;
 
     int to_write = size;
-    ESP_LOGI(TAG, "send %s", buffer);
     while (to_write > 0)
     {
         int written = uart_write_bytes(UART_NUM_1, buffer + (size - to_write), to_write);

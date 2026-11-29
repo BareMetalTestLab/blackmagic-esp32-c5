@@ -8,9 +8,14 @@
 #include <ctype.h>
 #include <esp_app_desc.h>
 #include <esp_crt_bundle.h>
+#include <esp_timer.h>
 #include <esp_websocket_client.h>
 #include <string.h>
 #include "esp_log.h"
+#include "gdb_main.h"
+#include "just_flasher.h"
+#include "rtt.h"
+#include "rtt_if_esp32.h"
 
 #define TAG "cloud"
 
@@ -26,14 +31,18 @@
     (500)  // sends share only the tx lock with pings (SEPARATE_TX_LOCK); the bound just notices a dead peer
 #define WS_ACK_TIMEOUT_MS (10 * 1000)  // a stalled receiver fails the transfer
 
-/* Event bits: sender wakeups (hello, ack, report) and a fresh TransferBegin
- * signal for the job loop */
+#define WS_STREAM_DATA_MAX (1024)     // StreamData payload bound, frames ship at most this much
+#define WS_UP_STREAM_SIZE  (4 * 1024) // RTT uplink backlog; overflow drops, RTT is lossy-tolerant
+
+/* Event bits: sender wakeups (hello, ack, report, stream) and a fresh
+ * TransferBegin signal for the job loop */
 #define WS_EVT_HELLO  (1 << 0)  // CONNECTED: capabilities due, the drains follow
 #define WS_EVT_ACK    (1 << 1)  // a cumulative ack waits, or its send needs a retry
 #define WS_EVT_REPORT (1 << 2)  // a job report waits, or its send needs a retry
-#define WS_ALL_EVENTS (WS_EVT_HELLO | WS_EVT_ACK | WS_EVT_REPORT)
+#define WS_EVT_STREAM (1 << 3)  // RTT uplink bytes wait behind the stream id
+#define WS_ALL_EVENTS (WS_EVT_HELLO | WS_EVT_ACK | WS_EVT_REPORT | WS_EVT_STREAM)
 
-#define WS_EVT_FW_BEGIN (1 << 3)
+#define WS_EVT_FW_BEGIN (1 << 4)
 
 /* What this stand can serve; the server shows the list to consumers */
 static const char* const ws_peripherals[] = {"swd", "rtt0", "uart0"};
@@ -77,6 +86,15 @@ struct bmcloud_ws_t
     portMUX_TYPE ack_lock;
     uint32_t     ack_transfer_id;
     uint64_t     ack_received;
+
+    /* RTT stream: server-assigned id while open, uplink bytes wait for
+     * the sender task; downlink lands in rtt_receive_data directly.
+     * stream_target is owned by the job loop thread exclusively */
+    StreamBufferHandle_t up_stream;
+    StaticStreamBuffer_t up_stream_mem;
+    uint8_t              up_stream_buf[WS_UP_STREAM_SIZE];
+    volatile uint32_t    stream_id;     // 0 = closed
+    target_s*            stream_target; // attached while streaming, job loop only
 };
 
 /* Send a frame unless the socket is being torn down. The job loop may stop
@@ -236,6 +254,41 @@ static void ws_handle_frame(bmcloud_ws_t* ws, esp_websocket_event_data_t* data)
         if (msg.as.end.transfer_id == ws->fw_id)
             ws->fw_end = true;
         break;
+    case BmChannelServerStreamOpen:
+        if (strcmp(msg.as.open.peripheral, ws_peripherals[1]) != 0)
+        {
+            ESP_LOGW(TAG, "Stream %u: peripheral '%s' not supported, ignored",
+                     (unsigned) msg.as.open.stream_id,
+                     msg.as.open.peripheral);
+            break;
+        }
+        // the stream is junior to a gdb session: it must not steal its target
+        if (cur_target != NULL)
+        {
+            ESP_LOGW(TAG, "Stream %u: a gdb session owns the target, ignored", (unsigned) msg.as.open.stream_id);
+            break;
+        }
+        // a fresh open discards whatever the previous stream left buffered
+        xStreamBufferReset(ws->up_stream);
+        ws->stream_id = msg.as.open.stream_id;
+        ESP_LOGI(TAG, "RTT stream %u open", (unsigned) ws->stream_id);
+        break;
+    case BmChannelServerStreamData:
+        // logged before the id check: dropped frames must be visible too
+        ESP_LOGI(TAG, "Stream in: id %u, %u bytes", (unsigned) msg.as.stream.stream_id, (unsigned) msg.as.stream.data_len);
+        if (msg.as.stream.stream_id != ws->stream_id)
+            break;
+        if (msg.as.stream.data_len > 0)
+            ESP_LOG_BUFFER_HEX_LEVEL(TAG, msg.as.stream.data, msg.as.stream.data_len, ESP_LOG_INFO);
+        rtt_receive_data(msg.as.stream.data, msg.as.stream.data_len);
+        break;
+    case BmChannelServerStreamClose:
+        if (msg.as.close.stream_id == ws->stream_id)
+        {
+            ESP_LOGI(TAG, "RTT stream %u closed", (unsigned) ws->stream_id);
+            ws->stream_id = 0;
+        }
+        break;
     case BmChannelServerError:
         ESP_LOGW(TAG, "Server error: %s", msg.as.error);
         break;
@@ -272,6 +325,9 @@ static void ws_event_handler(void* arg, esp_event_base_t base, int32_t event_id,
         break;
     case WEBSOCKET_EVENT_DISCONNECTED:
         ESP_LOGW(TAG, "Websocket disconnected, the client reconnects on its own");
+        // the server re-opens streams after reconnect; until then the target
+        // must not stay held — flashing is blocked by an open stream
+        ws->stream_id = 0;
         // a dropped transfer cannot resume: the job loop restarts the socket
         if (ws->fw_error == NULL && !ws->fw_end)
             ws->fw_error = "connection reset";
@@ -282,6 +338,45 @@ static void ws_event_handler(void* arg, esp_event_base_t base, int32_t event_id,
     default:
         break;
     }
+}
+
+/* The RTT stream rides the job loop thread: while the stream owns the
+ * target, jobs are refused, so flashing and polling never contend.
+ * Attaches on the first call after an open, polls, releases on close. */
+void bmcloud_ws_stream_poll(bmcloud_ws_t* ws)
+{
+    assert(ws);
+
+    if (!bmcloud_ws_stream_active(ws))
+    {
+        if (ws->stream_target != NULL)  // closed since the last call
+        {
+            rtt_enabled = false;
+            rtt_found   = false;
+            just_flasher_stream_end();
+            ws->stream_target = NULL;
+            ESP_LOGI(TAG, "RTT stream closed, the target is released");
+        }
+        return;
+    }
+
+    if (ws->stream_target == NULL)  // fresh open: take the target
+    {
+        target_s* target = just_flasher_stream_begin(1000);
+        if (target == NULL)
+        {
+            ESP_LOGW(TAG, "RTT stream %u: target not taken, stream dropped", (unsigned) ws->stream_id);
+            ws->stream_id = 0;
+            return;
+        }
+        rtt_enabled      = true;
+        rtt_found        = false;
+        memset(rtt_channel, 0, sizeof(rtt_channel));
+        ws->stream_target = target;
+        ESP_LOGI(TAG, "RTT stream %u polling", (unsigned) ws->stream_id);
+    }
+
+    poll_rtt(ws->stream_target);  // rate-limits itself via rtt_poll_ms
 }
 
 void bmcloud_ws_sender_task(void* pvParameters)
@@ -344,6 +439,28 @@ void bmcloud_ws_sender_task(void* pvParameters)
                 xQueueReceive(ws->reports, &rep, 0);  // pop what was peeked
             }
         }
+
+        if (flags & WS_EVT_STREAM)
+        {
+            uint8_t payload[WS_STREAM_DATA_MAX];
+            uint8_t sframe[WS_STREAM_DATA_MAX + 32];
+            for (;;)
+            {
+                uint32_t id = ws->stream_id;
+                if (id == 0)
+                    break;
+                size_t n = xStreamBufferReceive(ws->up_stream, payload, sizeof(payload), 0);
+                if (n == 0)
+                    break;
+                int len = bmchannel_encode_stream_data(
+                    id, (uint64_t) esp_timer_get_time(), payload, n, sframe, sizeof(sframe));
+                if (len <= 0 || ws_send(ws, sframe, len) < 0)
+                {
+                    xEventGroupSetBits(ws->events, WS_EVT_STREAM);  // retry the rest on the next round
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -362,7 +479,9 @@ bmcloud_ws_t* bmcloud_ws_start(void)
     ws->reports   = xQueueCreate(WS_REPORT_QUEUE_LEN, sizeof(ws_report_t));
     ws->events    = xEventGroupCreate();
     ws->fw_stream = xStreamBufferCreateStatic(sizeof(ws->fw_stream_buf), 1, ws->fw_stream_buf, &ws->fw_stream_mem);
-    if (ws->jobs == NULL || ws->reports == NULL || ws->events == NULL || ws->fw_stream == NULL)
+    ws->up_stream = xStreamBufferCreateStatic(sizeof(ws->up_stream_buf), 1, ws->up_stream_buf, &ws->up_stream_mem);
+    if (ws->jobs == NULL || ws->reports == NULL || ws->events == NULL || ws->fw_stream == NULL ||
+        ws->up_stream == NULL)
     {
         ESP_LOGE(TAG, "Failed to allocate the websocket queues");
         if (ws->jobs != NULL)
@@ -378,7 +497,7 @@ bmcloud_ws_t* bmcloud_ws_start(void)
     ws->host  = mstring_alloc();
     ws->token = mstring_alloc();
 
-    xTaskCreate(bmcloud_ws_sender_task, "bmcloud_ws", 4096, ws, 5, NULL);
+    xTaskCreate(bmcloud_ws_sender_task, "bmcloud_ws", 8192, ws, 5, NULL);  // the stream branch keeps two 1 KB buffers
 
     return ws;
 }
@@ -401,6 +520,9 @@ void bmcloud_ws_stop(bmcloud_ws_t* ws)
         esp_websocket_client_stop(handle);
         esp_websocket_client_destroy(handle);
     }
+
+    // the server re-opens streams after reconnect
+    ws->stream_id = 0;
 
     // receiver state gets the same in-place resync; the handler task is gone
     // with the client, so the stream reset cannot contend with a feed
@@ -529,6 +651,23 @@ void bmcloud_ws_fw_transfer_ack(bmcloud_ws_t* ws, uint32_t transfer_id, uint64_t
     taskEXIT_CRITICAL(&ws->ack_lock);
 
     xEventGroupSetBits(ws->events, WS_EVT_ACK);
+}
+
+bool bmcloud_ws_stream_active(bmcloud_ws_t* ws)
+{
+    assert(ws);
+    return ws->stream_id != 0;
+}
+
+void bmcloud_ws_stream_feed(bmcloud_ws_t* ws, const uint8_t* data, size_t len)
+{
+    assert(ws);
+    if (ws->up_stream == NULL || ws->stream_id == 0 || data == NULL || len == 0)
+        return;
+    size_t sent = xStreamBufferSend(ws->up_stream, data, len, 0);
+    if (sent < len)
+        ESP_LOGW(TAG, "RTT uplink full, dropped %u bytes", (unsigned) (len - sent));
+    xEventGroupSetBits(ws->events, WS_EVT_STREAM);
 }
 
 /* Start the websocket once host/token are known; restart when they change in the settings */

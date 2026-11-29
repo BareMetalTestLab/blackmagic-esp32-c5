@@ -24,6 +24,20 @@
 #define FW_CHUNK            (1024)       // flash write granularity
 #define FW_ACK_STEP         (4 * 1024)   // cumulative ack granularity, paces the server window
 
+/* The websocket, for the RTT sink called from the gdb poll thread */
+static bmcloud_ws_t* s_ws = NULL;
+
+bool bmcloud_rtt_connected(void)
+{
+    return s_ws != NULL && bmcloud_ws_stream_active(s_ws);
+}
+
+void bmcloud_rtt_send(const uint8_t* buffer, size_t size)
+{
+    if (s_ws != NULL)
+        bmcloud_ws_stream_feed(s_ws, buffer, size);
+}
+
 static bool verify_flash_digest(const uint8_t* sha256, size_t written, char* buffer, size_t buffer_size)
 {
     bool                 success = true;
@@ -104,6 +118,14 @@ static bool fw_sink_write(fw_sink_t* sink, const char* buffer, size_t len, const
 static bool flash_from_transfer(bmcloud_ws_t* ws, const BmChannelJobType* job, const char** error)
 {
     *error = "firmware transfer failed";
+
+    // the stream owns the target from the moment its id is set, before the
+    // poller even attaches: refuse the job up front instead of mid-transfer
+    if (bmcloud_ws_stream_active(ws))
+    {
+        *error = "rtt stream holds the target";
+        return false;
+    }
 
     BmChannelTransferInfoType info;
     if (!bmcloud_ws_fw_transfer_wait_begin(ws, FW_BEGIN_TIMEOUT_MS, &info))
@@ -259,6 +281,8 @@ static void network_bmcloud_task(void* pvParameters)
     vTaskDelay(pdMS_TO_TICKS(CLOUD_STARTUP_DELAY_MS));
 
     bmcloud_ws_t* ws = bmcloud_ws_start();
+    assert(ws);
+    s_ws = ws; // FIXME
 
     // at-least-once delivery: the server replays pending jobs on reconnect,
     // so skip whatever already ran and re-report its outcome
@@ -283,8 +307,12 @@ static void network_bmcloud_task(void* pvParameters)
         // Presence, job pushes and firmware transfers; the client reconnects on its own
         bmcloud_ws_ensure(ws, host, token);
 
+        // a live RTT stream needs a fast loop for poll_rtt; without it, the
+        // idle cadence is enough
+        uint32_t wait_ms = bmcloud_ws_stream_active(ws) ? 10 : CLOUD_POLL_PERIOD_MS;
+
         BmChannelJobType job;
-        if (bmcloud_ws_job_pop(ws, &job, pdMS_TO_TICKS(CLOUD_POLL_PERIOD_MS)))
+        if (bmcloud_ws_job_pop(ws, &job, pdMS_TO_TICKS(wait_ms)))
         {
             if (job.job_id == last_job_id)
             {
@@ -301,6 +329,10 @@ static void network_bmcloud_task(void* pvParameters)
                 last_job_ok = run_job(ws, &job);
             }
         }
+
+        // the RTT stream rides this thread: while it owns the target, jobs
+        // are refused above, so flashing and polling never contend
+        bmcloud_ws_stream_poll(ws);
     }
     mstring_free(host);
     mstring_free(token);

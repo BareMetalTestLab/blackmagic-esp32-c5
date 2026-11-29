@@ -7,22 +7,23 @@
 #include <driver/uart.h>
 #include <rom/ets_sys.h>
 #include "esp_timer.h"
+#include "rtt_if.h"
 
 #include <hal/gpio_ll.h>
 #include <esp_rom_gpio.h>
 #include <led_strip.h>
-#include <soc/gpio_sig_map.h> // SIG_GPIO_OUT_IDX: no longer pulled in transitively since IDF v6
+#include <soc/gpio_sig_map.h>  // SIG_GPIO_OUT_IDX: no longer pulled in transitively since IDF v6
 
-uint32_t swd_delay_cnt = 0;
+uint32_t swd_delay_cnt      = 0;
 uint32_t target_clk_divider = 0;
 
 /* Default pin assignments — can be overridden at runtime via nvs-config */
 /* TODO: ESP32-C6 devkits:GPIO 4–7 are claimed by the built-in USB-JTAG controller — avoid those pins. */
 int32_t g_pin_tms_swdio = DEFAULT_TMS_PIN;
 int32_t g_pin_tck_swclk = DEFAULT_TCK_PIN;
-int32_t g_pin_tdi = DEFAULT_TDI_PIN;
-int32_t g_pin_tdo_swo = DEFAULT_TDO_PIN;
-int32_t g_pin_trst = DEFAULT_TRST_PIN;
+int32_t g_pin_tdi       = DEFAULT_TDI_PIN;
+int32_t g_pin_tdo_swo   = DEFAULT_TDO_PIN;
+int32_t g_pin_trst      = DEFAULT_TRST_PIN;
 
 // static const char* TAG = "gdb-platform";
 
@@ -101,12 +102,15 @@ int __attribute__((always_inline)) platform_gpio_get_level(int32_t gpio_num)
 // init platform
 void platform_init()
 {
+#ifdef ENABLE_RTT
+    rtt_if_init();
+#endif
 }
 
 // set reset target pin level
 void platform_srst_set_val(bool assert)
 {
-    (void)assert;
+    (void) assert;
 }
 
 // get reset target pin level
@@ -116,7 +120,7 @@ bool platform_srst_get_val(void)
 }
 
 // target voltage
-const char *platform_target_voltage(void)
+const char* platform_target_voltage(void)
 {
     return "Unknown";
 }
@@ -125,7 +129,7 @@ const char *platform_target_voltage(void)
 uint32_t platform_time_ms(void)
 {
     int64_t time_milli = esp_timer_get_time() / 1000;
-    return ((uint32_t)time_milli);
+    return ((uint32_t) time_milli);
 }
 
 // delay ms
@@ -141,21 +145,19 @@ int platform_hwversion(void)
 }
 
 // set timeout
-void platform_timeout_set(platform_timeout_s *t, uint32_t ms)
+void platform_timeout_set(platform_timeout_s* t, uint32_t ms)
 {
     t->time = platform_time_ms() + ms;
 }
 
 // check timeout
-bool platform_timeout_is_expired(const platform_timeout_s *t)
+bool platform_timeout_is_expired(const platform_timeout_s* t)
 {
     return platform_time_ms() > t->time;
 }
 
 // set interface freq
-void platform_max_frequency_set(uint32_t freq)
-{
-}
+void platform_max_frequency_set(uint32_t freq) {}
 
 // get interface freq
 uint32_t platform_max_frequency_get(void)
@@ -165,7 +167,7 @@ uint32_t platform_max_frequency_get(void)
 
 void platform_nrst_set_val(bool assert)
 {
-    (void)assert;
+    (void) assert;
 }
 
 bool platform_nrst_get_val()
@@ -175,39 +177,39 @@ bool platform_nrst_get_val()
 
 void platform_target_clk_output_enable(bool enable)
 {
-    (void)enable;
+    (void) enable;
 }
 
 /* SPI */
 bool platform_spi_init(const spi_bus_e bus)
 {
-    (void)bus;
+    (void) bus;
     return false;
 }
 
 bool platform_spi_deinit(const spi_bus_e bus)
 {
-    (void)bus;
+    (void) bus;
     return false;
 }
 
 bool platform_spi_chip_select(const uint8_t device_select)
 {
-    (void)device_select;
+    (void) device_select;
     return false;
 }
 
 uint8_t platform_spi_xfer(const spi_bus_e bus, const uint8_t value)
 {
-    (void)bus;
+    (void) bus;
     return value;
 }
 
 /* Serial */
-void usb_serial_set_config(usbd_device *dev, uint16_t value)
+void usb_serial_set_config(usbd_device* dev, uint16_t value)
 {
-    (void)dev;
-    (void)value;
+    (void) dev;
+    (void) value;
 }
 
 bool gdb_serial_get_dtr(void)
@@ -215,17 +217,15 @@ bool gdb_serial_get_dtr(void)
     return false;
 }
 
-void debug_serial_run(void)
-{
-}
+void debug_serial_run(void) {}
 
-uint32_t debug_serial_fifo_send(const char *fifo, uint32_t fifo_begin, uint32_t fifo_end)
+uint32_t debug_serial_fifo_send(const char* fifo, uint32_t fifo_begin, uint32_t fifo_end)
 {
     return 0;
 }
 
-void debug_serial_send_stdout(const uint8_t *const data, const size_t len)
+void debug_serial_send_stdout(const uint8_t* const data, const size_t len)
 {
-    (void)data;
-    (void)len;
+    (void) data;
+    (void) len;
 }

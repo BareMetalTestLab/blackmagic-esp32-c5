@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
 
 /**
  * Initialize RTT interface
@@ -20,9 +21,18 @@ int rtt_if_exit(void);
  * @param buffer data received from host
  * @param size data size
  */
-void rtt_receive_data(const uint8_t *buffer, size_t size);
+void rtt_push_data(const uint8_t* buffer, size_t size);
 
 /**
  * Flush any pending RTT transmit data
  */
 void rtt_flush(void);
+
+typedef struct
+{
+    bool (*connected_callback)(void* context);
+    void (*send_callback)(const uint8_t* buffer, size_t size, void* context);
+    void* context;
+} RttSubCallbacks;
+
+void rtt_subscribe_sender(RttSubCallbacks* cb);

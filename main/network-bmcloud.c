@@ -9,6 +9,10 @@
 #include <string.h>
 #include "esp_log.h"
 
+#ifdef ENABLE_RTT
+#    include "rtt_if_esp32.h"
+#endif
+
 #define TAG "cloud"
 
 /* --- Job runner --- */
@@ -16,7 +20,7 @@
 #define CLOUD_STARTUP_DELAY_MS     (5 * 1000)   // give the network time to come up after boot
 #define CLOUD_POLL_PERIOD_MS       (500)        // job queue poll while idle
 #define CLOUD_UNCONFIGURED_MS      (10 * 1000)  // re-read NVS while host/token are not set
-#define CLOUD_FLASHER_LOCK_WAIT_MS (5 * 1000)  // bounded short: a longer wait turns "device busy" into a stall
+#define CLOUD_FLASHER_LOCK_WAIT_MS (5 * 1000)   // bounded short: a longer wait turns "device busy" into a stall
 
 #define FW_BEGIN_TIMEOUT_MS (15 * 1000)  // the transfer follows its Job frame immediately
 #define FW_READ_TIMEOUT_MS  (10 * 1000)  // no chunk within this: the transfer is stalled
@@ -24,18 +28,18 @@
 #define FW_CHUNK            (1024)       // flash write granularity
 #define FW_ACK_STEP         (4 * 1024)   // cumulative ack granularity, paces the server window
 
-/* The websocket, for the RTT sink called from the gdb poll thread */
-static bmcloud_ws_t* s_ws = NULL;
-
-bool bmcloud_rtt_connected(void)
+static bool bmcloud_rtt_connected(void* context)
 {
-    return s_ws != NULL && bmcloud_ws_stream_active(s_ws);
+    bmcloud_ws_t* ws = (bmcloud_ws_t*) context;
+    assert(ws);
+    return bmcloud_ws_stream_active(ws);
 }
 
-void bmcloud_rtt_send(const uint8_t* buffer, size_t size)
+static void bmcloud_rtt_send(const uint8_t* buffer, size_t size, void* context)
 {
-    if (s_ws != NULL)
-        bmcloud_ws_stream_feed(s_ws, buffer, size);
+    bmcloud_ws_t* ws = (bmcloud_ws_t*) context;
+    assert(ws);
+    bmcloud_ws_stream_feed(ws, buffer, size);
 }
 
 static bool verify_flash_digest(const uint8_t* sha256, size_t written, char* buffer, size_t buffer_size)
@@ -281,8 +285,20 @@ static void network_bmcloud_task(void* pvParameters)
     vTaskDelay(pdMS_TO_TICKS(CLOUD_STARTUP_DELAY_MS));
 
     bmcloud_ws_t* ws = bmcloud_ws_start();
-    assert(ws);
-    s_ws = ws; // FIXME
+    if (ws == NULL)
+    {
+        // no heap for the ~35 KB instance: keep the device alive (an AP-mode
+        // web session must not die), retry instead of asserting on NULL
+        ESP_LOGE(TAG, "bmcloud_ws_start failed, retrying");
+        do
+        {
+            vTaskDelay(pdMS_TO_TICKS(CLOUD_UNCONFIGURED_MS));
+            ws = bmcloud_ws_start();
+        } while (ws == NULL);
+    }
+
+    RttSubCallbacks cb = {bmcloud_rtt_connected, bmcloud_rtt_send, ws};
+    rtt_subscribe_sender(&cb);
 
     // at-least-once delivery: the server replays pending jobs on reconnect,
     // so skip whatever already ran and re-report its outcome

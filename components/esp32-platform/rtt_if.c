@@ -5,8 +5,6 @@
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/stream_buffer.h>
-#include "general.h"
-#include "platform.h"
 #include "rtt.h"
 #include "rtt_if.h"
 #include "rtt_if_esp32.h"
@@ -29,20 +27,6 @@ static bool                 rtt_rx_stream_full = false;
 /* RTT transmit buffer (target to host) */
 static uint8_t rtt_tx_buffer[RTT_TX_BUFFER_SIZE];
 static size_t  rtt_tx_buffer_index = 0;
-
-/* External network interface - RTT uses separate port */
-extern bool network_rtt_connected(void);
-extern void network_rtt_send(uint8_t* buffer, size_t size);
-
-/* bmcloud stream sink */
-extern bool bmcloud_rtt_connected(void);
-extern void bmcloud_rtt_send(const uint8_t* buffer, size_t size);
-
-#ifdef ENABLE_USB_GDB
-/* GDB over UART */
-bool uart_rtt_connected(void);
-void uart_rtt_send(uint8_t* buffer, size_t size);
-#endif
 
 /*********************************************************************
  *
@@ -90,8 +74,42 @@ int rtt_if_exit(void)
  **********************************************************************
  */
 
+#define SUBSCRIBERS_MAX 4
+
+static RttSubCallbacks* subscribers[SUBSCRIBERS_MAX] = {NULL};
+static portMUX_TYPE    subscribers_lock;  // zero-initialized = unlocked
+
+void rtt_subscribe_sender(RttSubCallbacks* cb)
+{
+    taskENTER_CRITICAL(&subscribers_lock);
+    for (uint8_t i = 0; i < SUBSCRIBERS_MAX; i++)
+    {
+        if (subscribers[i] == NULL)
+        {
+            subscribers[i] = cb;
+            cb             = NULL;
+            break;
+        }
+    }
+    taskEXIT_CRITICAL(&subscribers_lock);
+    if (cb != NULL)
+        ESP_LOGW(TAG, "RTT subscriber table full, a transport is muted");
+}
+
+static void rtt_deliver(const uint8_t* buffer, size_t size)
+{
+    for (uint8_t i = 0; i < SUBSCRIBERS_MAX; i++)
+    {
+        RttSubCallbacks* s = subscribers[i];
+        if (s == NULL)
+            continue;  // a hole must not end the walk
+        if (s->connected_callback(s->context))
+            s->send_callback(buffer, size, s->context);
+    }
+}
+
 /* Receive data from host (called by network/USB layer) */
-void rtt_receive_data(const uint8_t* buffer, size_t size)
+void rtt_push_data(const uint8_t* buffer, size_t size)
 {
     if (rtt_rx_stream == NULL || buffer == NULL || size == 0)
         return;
@@ -177,36 +195,18 @@ uint32_t rtt_write(const uint32_t channel, const char* buf, uint32_t len)
         return 0;
 
     /* Send data over network if connected */
-    if (network_rtt_connected()
-#ifdef ENABLE_USB_GDB
-        || uart_rtt_connected()
-#endif
-        || bmcloud_rtt_connected())
-    {
-        /* Buffer the data */
-        for (uint32_t i = 0; i < len; i++)
-        {
-            rtt_tx_buffer[rtt_tx_buffer_index++] = buf[i];
 
-            /* Flush buffer if full or on newline */
-            if (rtt_tx_buffer_index >= RTT_TX_BUFFER_SIZE - 1 || buf[i] == '\n')
-            {
-                if (network_rtt_connected())
-                    network_rtt_send(rtt_tx_buffer, rtt_tx_buffer_index);
-#ifdef ENABLE_USB_GDB
-                else if (uart_rtt_connected())
-                    uart_rtt_send(rtt_tx_buffer, rtt_tx_buffer_index);
-#endif
-                if (bmcloud_rtt_connected())
-                    bmcloud_rtt_send(rtt_tx_buffer, rtt_tx_buffer_index);
-                rtt_tx_buffer_index = 0;
-            }
-        }
-    }
-    else
+    /* Buffer the data */
+    for (uint32_t i = 0; i < len; i++)
     {
-        /* No connection, just discard or log */
-        ESP_LOGD(TAG, "RTT write: no connection, %d bytes discarded", len);
+        rtt_tx_buffer[rtt_tx_buffer_index++] = buf[i];
+
+        /* Flush buffer if full or on newline */
+        if (rtt_tx_buffer_index >= RTT_TX_BUFFER_SIZE - 1 || buf[i] == '\n')
+        {
+            rtt_deliver(rtt_tx_buffer, rtt_tx_buffer_index);
+            rtt_tx_buffer_index = 0;
+        }
     }
 
     return len;
@@ -217,14 +217,7 @@ void rtt_flush(void)
 {
     if (rtt_tx_buffer_index > 0)
     {
-        if (network_rtt_connected())
-            network_rtt_send(rtt_tx_buffer, rtt_tx_buffer_index);
-#ifdef ENABLE_USB_GDB
-        else if (uart_rtt_connected())
-            uart_rtt_send(rtt_tx_buffer, rtt_tx_buffer_index);
-#endif
-        if (bmcloud_rtt_connected())
-            bmcloud_rtt_send(rtt_tx_buffer, rtt_tx_buffer_index);
+        rtt_deliver(rtt_tx_buffer, rtt_tx_buffer_index);
         rtt_tx_buffer_index = 0;
     }
 }

@@ -280,7 +280,7 @@ static void ws_handle_frame(bmcloud_ws_t* ws, esp_websocket_event_data_t* data)
             break;
         if (msg.as.stream.data_len > 0)
             ESP_LOG_BUFFER_HEX_LEVEL(TAG, msg.as.stream.data, msg.as.stream.data_len, ESP_LOG_INFO);
-        rtt_receive_data(msg.as.stream.data, msg.as.stream.data_len);
+        rtt_push_data(msg.as.stream.data, msg.as.stream.data_len);
         break;
     case BmChannelServerStreamClose:
         if (msg.as.close.stream_id == ws->stream_id)

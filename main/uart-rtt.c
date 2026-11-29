@@ -15,11 +15,11 @@
 
 #define TAG "uart-rtt"
 
-#define UART_RTT_BAUD_RATE 115200
-#define UART_RTT_TX_PIN 10
-#define UART_RTT_RX_PIN 9
-#define UART_RTT_RX_BUF_SIZE 4096
-#define UART_RTT_TX_BUF_SIZE 4096
+#define UART_RTT_BAUD_RATE     115200
+#define UART_RTT_TX_PIN        10
+#define UART_RTT_RX_PIN        9
+#define UART_RTT_RX_BUF_SIZE   4096
+#define UART_RTT_TX_BUF_SIZE   4096
 #define UART_RTT_IO_TIMEOUT_MS 100
 
 typedef struct
@@ -27,16 +27,16 @@ typedef struct
     bool connected;
 } UartRTT;
 
-static UartRTT uart_rtt;
-
-bool uart_rtt_connected(void)
+static bool uart_rtt_connected(void* context)
 {
-    return uart_rtt.connected;
+    UartRTT* uart_rtt = (UartRTT*) context;
+    return uart_rtt->connected;
 }
 
-void uart_rtt_send(uint8_t* buffer, size_t size)
+static void uart_rtt_send(const uint8_t* buffer, size_t size, void* context)
 {
-    if (!uart_rtt.connected)
+    UartRTT* uart_rtt = (UartRTT*) context;
+    if (!uart_rtt->connected)
         return;
 
     int to_write = size;
@@ -46,7 +46,7 @@ void uart_rtt_send(uint8_t* buffer, size_t size)
         if (written < 0)
         {
             ESP_LOGE(TAG, "Error sending data");
-            uart_rtt.connected = false;
+            uart_rtt->connected = false;
             break;
         }
         to_write -= written;
@@ -64,8 +64,7 @@ static void receive_and_send_to_rtt(void)
         rx_size = uart_read_bytes(UART_NUM_1, buffer_rx, sizeof(buffer_rx), pdMS_TO_TICKS(UART_RTT_IO_TIMEOUT_MS));
         if (rx_size > 0)
         {
-            ESP_LOGI(TAG, "resieved %s", buffer_rx);
-            rtt_receive_data(buffer_rx, rx_size);
+            rtt_push_data(buffer_rx, rx_size);
         }
     } while (rx_size > 0);
 }
@@ -73,8 +72,10 @@ static void receive_and_send_to_rtt(void)
 
 static void uart_rtt_server_task(void* pvParameters)
 {
-    uart_rtt.connected = false;
+    UartRTT uart_rtt = {.connected = false};
 
+    RttSubCallbacks cb = {uart_rtt_connected, uart_rtt_send, &uart_rtt};
+    rtt_subscribe_sender(&cb);
     // The console/logs live on UART0 and GDB on the USB-Serial-JTAG peripheral,
     // so UART1 is free for the RTT transport via an external USB-to-TTL adapter.
     uart_config_t uart_config = {
@@ -144,9 +145,5 @@ static void uart_rtt_server_task(void* pvParameters)
 
 void uart_rtt_server_init(void)
 {
-#ifdef ENABLE_RTT
-    rtt_if_init();
-#endif
-
     xTaskCreate(uart_rtt_server_task, "uart_rtt_server", 4096, NULL, 5, NULL);
 }

@@ -32,14 +32,14 @@ static bool bmcloud_rtt_connected(void* context)
 {
     bmcloud_ws_t* ws = (bmcloud_ws_t*) context;
     assert(ws);
-    return bmcloud_ws_stream_active(ws);
+    return bmcloud_ws_stream_active(ws, WS_PER_RTT);
 }
 
 static void bmcloud_rtt_send(const uint8_t* buffer, size_t size, void* context)
 {
     bmcloud_ws_t* ws = (bmcloud_ws_t*) context;
     assert(ws);
-    bmcloud_ws_stream_feed(ws, buffer, size);
+    bmcloud_ws_stream_feed(ws, WS_PER_RTT, buffer, size);
 }
 
 static bool verify_flash_digest(const uint8_t* sha256, size_t written, char* buffer, size_t buffer_size)
@@ -125,7 +125,7 @@ static bool flash_from_transfer(bmcloud_ws_t* ws, const BmChannelJobType* job, c
 
     // the stream owns the target from the moment its id is set, before the
     // poller even attaches: refuse the job up front instead of mid-transfer
-    if (bmcloud_ws_stream_active(ws))
+    if (bmcloud_ws_stream_active(ws, WS_PER_RTT))
     {
         *error = "rtt stream holds the target";
         return false;
@@ -323,9 +323,14 @@ static void network_bmcloud_task(void* pvParameters)
         // Presence, job pushes and firmware transfers; the client reconnects on its own
         bmcloud_ws_ensure(ws, host, token);
 
-        // a live RTT stream needs a fast loop for poll_rtt; without it, the
-        // idle cadence is enough
-        uint32_t wait_ms = bmcloud_ws_stream_active(ws) ? 10 : CLOUD_POLL_PERIOD_MS;
+        uint32_t wait_ms = CLOUD_POLL_PERIOD_MS;
+        for (uint8_t i = 0; i < WS_PERIPHERALS_COUNT; i++)
+        {
+            if (bmcloud_ws_stream_active(ws, i))
+            {
+                wait_ms = 0;
+            }
+        }
 
         BmChannelJobType job;
         if (bmcloud_ws_job_pop(ws, &job, pdMS_TO_TICKS(wait_ms)))
@@ -346,9 +351,10 @@ static void network_bmcloud_task(void* pvParameters)
             }
         }
 
-        // the RTT stream rides this thread: while it owns the target, jobs
-        // are refused above, so flashing and polling never contend
-        bmcloud_ws_stream_poll(ws);
+        for (uint8_t i = 0; i < WS_PERIPHERALS_COUNT; i++)
+        {
+            bmcloud_ws_stream_poll(ws, i);
+        }
     }
     mstring_free(host);
     mstring_free(token);

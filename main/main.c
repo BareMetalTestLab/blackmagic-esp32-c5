@@ -27,6 +27,7 @@
 #include "platform.h"
 #include "gdb-glue.h"
 #include "nvs-config.h"
+#include "platform.h"
 
 #ifdef ENABLE_RTT
 #    include "network-rtt.h"
@@ -99,6 +100,8 @@ void app_main(void)
 {
     gdb_glue_init();
     support_gpio_init();
+
+    platform_init();
 
     nvs_init();
 

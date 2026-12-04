@@ -287,7 +287,7 @@ static void network_bmcloud_task(void* pvParameters)
     bmcloud_ws_t* ws = bmcloud_ws_start();
     if (ws == NULL)
     {
-        // no heap for the ~35 KB instance: keep the device alive (an AP-mode
+        // no heap for the ~22 KB instance: keep the device alive (an AP-mode
         // web session must not die), retry instead of asserting on NULL
         ESP_LOGE(TAG, "bmcloud_ws_start failed, retrying");
         do

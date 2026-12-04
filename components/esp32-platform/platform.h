@@ -4,6 +4,8 @@
 
 extern uint32_t swd_delay_cnt;
 
+void platform_init(void);
+
 void platform_swdio_mode_float(void);
 void platform_swdio_mode_drive(void);
 void platform_jtag_pins_init(void);

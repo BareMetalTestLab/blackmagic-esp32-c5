@@ -77,7 +77,7 @@ int rtt_if_exit(void)
 #define SUBSCRIBERS_MAX 4
 
 static RttSubCallbacks* subscribers[SUBSCRIBERS_MAX] = {NULL};
-static portMUX_TYPE    subscribers_lock;  // zero-initialized = unlocked
+static portMUX_TYPE     subscribers_lock;  // zero-initialized = unlocked
 
 void rtt_subscribe_sender(RttSubCallbacks* cb)
 {

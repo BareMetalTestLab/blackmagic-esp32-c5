@@ -22,8 +22,8 @@
 /* --- Device websocket: presence, job push and firmware transfer channel --- */
 
 #define WS_BUFFER_SIZE      (1024)             // transport read granularity; frames reassemble regardless
-#define WS_RX_MAX           (16 * 1024 + 512)  // a whole TransferChunk frame plus envelope overhead
-#define WS_STREAM_SIZE      (16 * 1024 + 512)  // one chunk in flight; TCP backpressure holds the rest
+#define WS_RX_MAX           (8 * 1024 + 512)   // a whole TransferChunk frame plus envelope overhead
+#define WS_STREAM_SIZE      (8 * 1024 + 512)   // one chunk in flight; TCP backpressure holds the rest
 #define WS_JOB_QUEUE_LEN    (4)                // the server replays pending jobs on reconnect
 #define WS_REPORT_QUEUE_LEN (8)                // at-least-once; drops are tolerable, silence is not
 #define WS_SEND_BLOCK_MS    (30 * 1000)        // stream write bound: the up-front image erase takes ~15 s
@@ -31,8 +31,8 @@
     (500)  // sends share only the tx lock with pings (SEPARATE_TX_LOCK); the bound just notices a dead peer
 #define WS_ACK_TIMEOUT_MS (10 * 1000)  // a stalled receiver fails the transfer
 
-#define WS_STREAM_DATA_MAX (1024)      // StreamData payload bound, frames ship at most this much
-#define WS_UP_STREAM_SIZE  (4 * 1024)  // RTT uplink backlog; overflow drops, RTT is lossy-tolerant
+#define WS_STREAM_DATA_MAX (1024)  // StreamData payload bound, frames ship at most this much
+#define WS_UP_STREAM_SIZE  (1024)  // RTT uplink backlog; overflow drops, RTT is lossy-tolerant
 
 /* Event bits: sender wakeups (hello, ack, report, stream) and a fresh
  * TransferBegin signal for the job loop */
@@ -53,8 +53,8 @@ struct ws_peripheral_s
 
     /* Uplink backlog (target → server bytes): an entry that ships bytes
      * declares its size in the table, start() creates the buffer */
-    size_t               up_stream_size; // 0 = the peripheral has no uplink
-    StreamBufferHandle_t up_stream;      // created in bmcloud_ws_start, NULL until then
+    size_t               up_stream_size;  // 0 = the peripheral has no uplink
+    StreamBufferHandle_t up_stream;       // created in bmcloud_ws_start, NULL until then
 
     target_s* stream_target;  // attached while streaming, job loop only
 
@@ -451,16 +451,9 @@ static void ws_handle_frame(bmcloud_ws_t* ws, esp_websocket_event_data_t* data)
     }
     case BmChannelServerStreamData:
     {
-        // logged before the lookup: dropped frames must be visible too
-        ESP_LOGI(TAG,
-                 "Stream in: id %u, %u bytes",
-                 (unsigned) msg.as.stream.stream_id,
-                 (unsigned) msg.as.stream.data_len);
         ws_peripheral_t* p = ws_peripheral_by_stream(ws, msg.as.stream.stream_id);
         if (p == NULL)
             break;
-        if (msg.as.stream.data_len > 0)
-            ESP_LOG_BUFFER_HEX_LEVEL(TAG, msg.as.stream.data, msg.as.stream.data_len, ESP_LOG_INFO);
         p->data(p, msg.as.stream.data, msg.as.stream.data_len);
         break;
     }

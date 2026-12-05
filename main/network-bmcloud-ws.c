@@ -14,6 +14,7 @@
 #include "esp_log.h"
 #include "gdb_main.h"
 #include "just_flasher.h"
+#include "lp_uart.h"
 #include "rtt.h"
 #include "rtt_if_esp32.h"
 
@@ -32,7 +33,7 @@
 #define WS_ACK_TIMEOUT_MS (10 * 1000)  // a stalled receiver fails the transfer
 
 #define WS_STREAM_DATA_MAX (1024)  // StreamData payload bound, frames ship at most this much
-#define WS_UP_STREAM_SIZE  (1024)  // RTT uplink backlog; overflow drops, RTT is lossy-tolerant
+#define WS_UP_STREAM_SIZE  (1024)  // uplink backlog (rtt0, uart0); overflow drops, the lines are lossy-tolerant
 
 /* Event bits: sender wakeups (hello, ack, report, stream) and a fresh
  * TransferBegin signal for the job loop */
@@ -203,13 +204,34 @@ static void rtt_stream_poll(ws_peripheral_t* p)
     poll_rtt(p->stream_target);  // rate-limits itself via rtt_poll_ms
 }
 
-static void rtt_stream_feed(ws_peripheral_t* p, bmcloud_ws_t* ws, const uint8_t* data, size_t len)
+/* --- uart0: the target serial line on the LP UART while the stream is open --- */
+static void uart_stream_open(ws_peripheral_t* p, uint32_t stream_id)
+{
+    p->stream_id = stream_id;
+    ESP_LOGI(TAG, "UART stream %u open", (unsigned) stream_id);
+}
+
+static void uart_stream_data(ws_peripheral_t* p, const uint8_t* data, size_t len)
+{
+    (void) p;
+    // toward the target; write_lock serializes the transports pushing here
+    lp_uart_write(data, len);
+}
+
+static void uart_stream_close(ws_peripheral_t* p)
+{
+    // the uplink gate drops with the id; the line itself stays shared
+    p->stream_id = 0;
+}
+
+/* Target → server bytes for any uplink-shipping peripheral (rtt0, uart0) */
+static void uplink_stream_feed(ws_peripheral_t* p, bmcloud_ws_t* ws, const uint8_t* data, size_t len)
 {
     if (p->stream_id == 0 || data == NULL || len == 0)
         return;
     size_t sent = xStreamBufferSend(p->up_stream, data, len, 0);
     if (sent < len)
-        ESP_LOGW(TAG, "RTT uplink full, dropped %u bytes", (unsigned) (len - sent));
+        ESP_LOGW(TAG, "%s uplink full, dropped %u bytes", p->name, (unsigned) (len - sent));
     xEventGroupSetBits(ws->events, WS_EVT_STREAM);
 }
 
@@ -233,16 +255,17 @@ static const ws_peripheral_t ws_peripheral_defs[WS_PERIPHERALS_COUNT] = {
             .data           = rtt_stream_data,
             .close          = rtt_stream_close,
             .poll           = rtt_stream_poll,
-            .feed           = rtt_stream_feed,
+            .feed           = uplink_stream_feed,
         },
     [WS_PER_UART] =
         {
-            .name  = "uart0",
-            .open  = stub_stream_open,
-            .data  = stub_stream_data,
-            .close = stub_stream_close,
-            .poll  = stub_stream_poll,
-            .feed  = stub_stream_feed,
+            .name           = "uart0",
+            .up_stream_size = WS_UP_STREAM_SIZE,
+            .open           = uart_stream_open,
+            .data           = uart_stream_data,
+            .close          = uart_stream_close,
+            .poll           = stub_stream_poll,
+            .feed           = uplink_stream_feed,
         },
 };
 

@@ -1,12 +1,9 @@
 #include <string.h>
 #include <sys/param.h>
 #include <freertos/FreeRTOS.h>
-#include <freertos/queue.h>
 #include <freertos/task.h>
-#include <esp_system.h>
 #include <esp_log.h>
-#include <hal/gpio_ll.h>
-#include "driver/uart.h"
+#include "lp_uart.h"
 
 #include <lwip/err.h>
 #include <lwip/sockets.h>
@@ -28,11 +25,23 @@ typedef struct
 } NetworkSerial;
 
 static NetworkSerial network_serial;
-static QueueHandle_t uart_event_queue;
 
 bool network_serial_connected(void)
 {
     return network_serial.connected;
+}
+
+/* LP UART uplink: bytes arrive while a client is connected */
+static bool serial_lp_uart_connected(void* context)
+{
+    (void) context;
+    return network_serial_connected();
+}
+
+static void serial_lp_uart_send(const uint8_t* buffer, size_t size, void* context)
+{
+    (void) context;
+    network_serial_send((uint8_t*) buffer, size);
 }
 
 void network_serial_send(uint8_t *buffer, size_t size)
@@ -54,49 +63,9 @@ void network_serial_send(uint8_t *buffer, size_t size)
     }
 }
 
-static void uart_rx_task(void *pvParameters)
-{
-    uart_event_t event;
-    uint8_t buffer_rx[128];
-
-    while (1)
-    {
-        if (xQueueReceive(uart_event_queue, &event, portMAX_DELAY) != pdTRUE)
-            continue;
-
-        switch (event.type)
-        {
-        case UART_DATA:
-        {
-            size_t buffered_size = 0;
-            ESP_ERROR_CHECK(uart_get_buffered_data_len(LP_UART_NUM_0, &buffered_size));
-
-            while (buffered_size > 0)
-            {
-                int to_read = MIN((size_t)sizeof(buffer_rx), buffered_size);
-                int read_size = uart_read_bytes(LP_UART_NUM_0, buffer_rx, to_read, portMAX_DELAY);
-                if (read_size > 0)
-                    network_serial_send(buffer_rx, read_size);
-
-                buffered_size -= read_size > 0 ? read_size : 0;
-            }
-            break;
-        }
-        case UART_FIFO_OVF:
-        case UART_BUFFER_FULL:
-            ESP_LOGW(TAG, "UART overflow, flushing input");
-            uart_flush_input(LP_UART_NUM_0);
-            xQueueReset(uart_event_queue);
-            break;
-        default:
-            break;
-        }
-    }
-}
 
 static void receive_and_send_to_serial(void)
 {
-
     uint8_t buffer_rx[128];
     int rx_size = 0;
 
@@ -105,7 +74,7 @@ static void receive_and_send_to_serial(void)
         rx_size = recv(network_serial.socket_id, buffer_rx, sizeof(buffer_rx), 0);
         if (rx_size > 0)
         {
-            uart_write_bytes(LP_UART_NUM_0, (const char *)buffer_rx, rx_size);
+            lp_uart_write((const char *)buffer_rx, rx_size);
         }
     } while (rx_size > 0);
 }
@@ -207,22 +176,11 @@ CLEAN_UP:
 
 void network_serial_init(void)
 {
-    const uart_config_t uart_config = {
-        .baud_rate = 115200,
-        .data_bits = UART_DATA_8_BITS,
-        .parity = UART_PARITY_DISABLE,
-        .stop_bits = UART_STOP_BITS_1,
-        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
-        .source_clk = LP_UART_SCLK_DEFAULT,
+    static LpUartSubCallbacks lp_uart_cb = {
+        .connected_callback = serial_lp_uart_connected,
+        .send_callback      = serial_lp_uart_send,
     };
-    ESP_ERROR_CHECK(uart_param_config(LP_UART_NUM_0, &uart_config));
-    // LP UART on ESP32-C5 uses fixed pins: TX=GPIO5, RX=GPIO4
-    ESP_ERROR_CHECK(uart_set_pin(LP_UART_NUM_0, 5, 4,
-                                 UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
-    // LP UART FIFO is only 16 bytes, so use a TX buffer and an event queue for RX interrupts
-    ESP_ERROR_CHECK(uart_driver_install(LP_UART_NUM_0, 256, 512, 16, &uart_event_queue, 0));
-
-    xTaskCreate(uart_rx_task, "uart_rx_task", 4096, NULL, 5, NULL);
+    lp_uart_subscribe(&lp_uart_cb);
 
     xTaskCreate(network_serial_task, "network_serial_task", 4096, (void *)AF_INET, 5, NULL);
 }

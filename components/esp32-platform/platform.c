@@ -7,6 +7,7 @@
 #include <driver/uart.h>
 #include <rom/ets_sys.h>
 #include "esp_timer.h"
+#include "gdb-glue.h"
 #include "rtt_if.h"
 
 #include <hal/gpio_ll.h>
@@ -102,6 +103,7 @@ int __attribute__((always_inline)) platform_gpio_get_level(int32_t gpio_num)
 // init platform
 void platform_init()
 {
+    gdb_glue_init();
 #ifdef ENABLE_RTT
     rtt_if_init();
 #endif

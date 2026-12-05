@@ -54,9 +54,9 @@ static void network_rtt_send(const uint8_t* buffer, size_t size, void* context)
     }
 }
 
-#ifdef ENABLE_RTT
 static void receive_and_send_to_rtt(NetworkRTT* network_rtt)
 {
+#ifdef ENABLE_RTT
     uint8_t buffer_rx[128];
     int     rx_size = 0;
 
@@ -69,8 +69,8 @@ static void receive_and_send_to_rtt(NetworkRTT* network_rtt)
             rtt_push_data(buffer_rx, rx_size);
         }
     } while (rx_size > 0);
-}
 #endif
+}
 
 static void network_rtt_server_task(void* pvParameters)
 {
@@ -157,14 +157,7 @@ static void network_rtt_server_task(void* pvParameters)
         network_rtt.connected = true;
         network_rtt.socket_id = sock;
 
-#ifdef ENABLE_RTT
         receive_and_send_to_rtt(&network_rtt);
-#else
-        // Just wait for disconnect if RTT is not enabled
-        char dummy;
-        while (recv(sock, &dummy, 1, 0) > 0)
-            ;
-#endif
 
         ESP_LOGI(TAG, "Socket closed");
         network_rtt.connected = false;
@@ -180,5 +173,7 @@ CLEAN_UP:
 
 void network_rtt_server_init(void)
 {
+#ifdef ENABLE_RTT
     xTaskCreate(network_rtt_server_task, "rtt_server", 4096, (void*) AF_INET, 5, NULL);
+#endif
 }

@@ -1,5 +1,6 @@
 #include "network-bmcloud.h"
 #include "just_flasher.h"
+#include "lp_uart.h"
 #include "network-bmcloud-ws.h"
 #include "freertos/idf_additions.h"
 #include "m-string.h"
@@ -40,6 +41,20 @@ static void bmcloud_rtt_send(const uint8_t* buffer, size_t size, void* context)
     bmcloud_ws_t* ws = (bmcloud_ws_t*) context;
     assert(ws);
     bmcloud_ws_stream_feed(ws, WS_PER_RTT, buffer, size);
+}
+
+static bool bmcloud_uart_connected(void* context)
+{
+    bmcloud_ws_t* ws = (bmcloud_ws_t*) context;
+    assert(ws);
+    return bmcloud_ws_stream_active(ws, WS_PER_UART);
+}
+
+static void bmcloud_uart_send(const uint8_t* buffer, size_t size, void* context)
+{
+    bmcloud_ws_t* ws = (bmcloud_ws_t*) context;
+    assert(ws);
+    bmcloud_ws_stream_feed(ws, WS_PER_UART, buffer, size);
 }
 
 static bool verify_flash_digest(const uint8_t* sha256, size_t written, char* buffer, size_t buffer_size)
@@ -299,6 +314,9 @@ static void network_bmcloud_task(void* pvParameters)
 
     RttSubCallbacks cb = {bmcloud_rtt_connected, bmcloud_rtt_send, ws};
     rtt_subscribe_sender(&cb);
+
+    LpUartSubCallbacks uart_cb = {bmcloud_uart_connected, bmcloud_uart_send, ws};
+    lp_uart_subscribe(&uart_cb);
 
     // at-least-once delivery: the server replays pending jobs on reconnect,
     // so skip whatever already ran and re-report its outcome

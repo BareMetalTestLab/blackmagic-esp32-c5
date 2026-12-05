@@ -20,12 +20,13 @@
 #endif
 #include <hal/gpio_ll.h>
 #include <driver/gpio.h>
-#include <soc/gpio_sig_map.h> // SIG_GPIO_OUT_IDX: no longer pulled in transitively since IDF v6
+#include <soc/gpio_sig_map.h>  // SIG_GPIO_OUT_IDX: no longer pulled in transitively since IDF v6
 
 #include "gdb_main.h"
 #include "gdb_if.h"
 #include "platform.h"
 #include "gdb-glue.h"
+#include "lp_uart.h"
 #include "nvs-config.h"
 #include "platform.h"
 
@@ -98,15 +99,17 @@ void gdb_application_thread(void* pvParameters)
 
 void app_main(void)
 {
-    gdb_glue_init();
     support_gpio_init();
+
+    nvs_init();
+    // Load pin configuration from NVS and apply to platform
+    nvs_config_get_pins(&g_pin_tms_swdio, &g_pin_tck_swclk, &g_pin_tdi, &g_pin_tdo_swo, &g_pin_trst);
 
     platform_init();
 
-    nvs_init();
-
-    // Load pin configuration from NVS and apply to platform
-    nvs_config_get_pins(&g_pin_tms_swdio, &g_pin_tck_swclk, &g_pin_tdi, &g_pin_tdo_swo, &g_pin_trst);
+    // Target serial line: the driver and its RX task come up before any
+    // transport (TCP bridge, cloud stream) subscribes to it
+    lp_uart_init();
 
     // UARTs for gdb, rtt, serial:
     // 1. (UART0) uart to usb: for gdb
@@ -127,23 +130,23 @@ void app_main(void)
         platform_gpio_set_level(MD_PIN, 1);
     }
     network_gdb_server_init();
+
+    network_http_server_init();
+    // Serial bridge TCP 2347 <-> LP UART
+    network_serial_init();
+
+    network_rtt_server_init();
+
 #ifdef ENABLE_USB_GDB
     // GDB server on JTAG/CDC, UART0 port as the console
     uart_gdb_server_init();
     // RTT server on UART1
     uart_rtt_server_init();
 #endif
-    network_http_server_init();
+
 #ifdef ENABLE_UART_SERIAL
     // Serial bridge UART0 <-> LP UART (replaces the TCP serial server on port 2347)
     uart_serial_init();
-#else
-    // Serial bridge TCP 2347 <-> LP UART
-    network_serial_init();
-#endif
-
-#ifdef ENABLE_RTT
-    network_rtt_server_init();
 #endif
 
     xTaskCreate(&gdb_application_thread, "gdb_thread", 4096, NULL, 5, NULL);

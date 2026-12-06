@@ -2,21 +2,15 @@
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "esp_mac.h"
-#include "esp_wifi.h"
-#include "esp_event.h"
-#include "esp_log.h"
 #include "nvs.h"
 #include "network.h"
 #include "network-gdb.h"
 #include "network-http.h"
-#include "network-serial.h"
-#ifdef ENABLE_UART_SERIAL
-#    include "uart-serial.h"
-#endif
+#include "network-lp_uart.h"
+#include "uart0-lp_uart.h"
 #ifdef ENABLE_USB_GDB
-#    include "uart-gdb.h"
-#    include "uart-rtt.h"
+#    include "usb_serial-gdb.h"
+#    include "uart1-rtt.h"
 #endif
 #include <hal/gpio_ll.h>
 #include <driver/gpio.h>
@@ -25,7 +19,6 @@
 #include "gdb_main.h"
 #include "gdb_if.h"
 #include "platform.h"
-#include "gdb-glue.h"
 #include "lp_uart.h"
 #include "nvs-config.h"
 #include "platform.h"
@@ -33,7 +26,6 @@
 #ifdef ENABLE_RTT
 #    include "network-rtt.h"
 #    include "rtt.h"
-#    include "rtt_if_esp32.h"
 #endif
 
 #define MD_PIN   7
@@ -107,20 +99,14 @@ void app_main(void)
 
     platform_init();
 
-    // Target serial line: the driver and its RX task come up before any
-    // transport (TCP bridge, cloud stream) subscribes to it
     lp_uart_init();
 
-    // UARTs for gdb, rtt, serial:
-    // 1. (UART0) uart to usb: for gdb
-    // 2. (UART1) uart to usb: for rtt
-    // 3. (LP UART) uart to serial: for target serial output (optional)
+    // A transport per peripheral on each side, several may run at once:
+    //   gdb     over USB-Serial-JTAG (the console/logs stay on UART0) and TCP 2345,
+    //   rtt     over UART1 (TX=10, RX=9, an external USB-TTL) and TCP 2346,
+    //   lp_uart over the target line (TX=5, RX=4): TCP 2347 always, UART0
+    //           bridge under ENABLE_UART_SERIAL.
 
-    //        ----- <-    jtag/cdc       ->       gdb       <- TCP port 2345
-    // USB - | HUB |<- (USB2TTL) - UART1 ->       rtt       <- TCP port 2346
-    //        ----- <- (USB2TTL) - UART0 -> serial(LP UART) <- TCP port 2347
-
-    // In release build jtag/cdc is not needed, so we can use cdc for serial output, because there are not enough uarts
     if (network_start() == 0)
     {
         platform_gpio_set_level(MD_PIN, 0);
@@ -129,25 +115,14 @@ void app_main(void)
     {
         platform_gpio_set_level(MD_PIN, 1);
     }
-    network_gdb_server_init();
-
     network_http_server_init();
-    // Serial bridge TCP 2347 <-> LP UART
-    network_serial_init();
-
+    network_gdb_server_init();
     network_rtt_server_init();
+    network_lp_uart_init();
 
-#ifdef ENABLE_USB_GDB
-    // GDB server on JTAG/CDC, UART0 port as the console
-    uart_gdb_server_init();
-    // RTT server on UART1
-    uart_rtt_server_init();
-#endif
-
-#ifdef ENABLE_UART_SERIAL
-    // Serial bridge UART0 <-> LP UART (replaces the TCP serial server on port 2347)
-    uart_serial_init();
-#endif
+    usb_serial_gdb_server_init();
+    uart1_rtt_init();
+    uart0_lp_uart_init();
 
     xTaskCreate(&gdb_application_thread, "gdb_thread", 4096, NULL, 5, NULL);
 }

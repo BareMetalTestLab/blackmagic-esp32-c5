@@ -36,3 +36,8 @@ typedef struct
 } RttSubCallbacks;
 
 void rtt_subscribe_sender(RttSubCallbacks* cb);
+
+/**
+ * Drop a subscription registered by rtt_subscribe_sender
+ */
+void rtt_unsubscribe_sender(RttSubCallbacks* cb);

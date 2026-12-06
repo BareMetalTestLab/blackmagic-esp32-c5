@@ -38,6 +38,17 @@ void lp_uart_subscribe(LpUartSubCallbacks* cb)
         ESP_LOGW(TAG, "LP UART subscriber table full, a transport is muted");
 }
 
+void lp_uart_unsubscribe(LpUartSubCallbacks* cb)
+{
+    taskENTER_CRITICAL(&subscribers_lock);
+    for (uint8_t i = 0; i < SUBSCRIBERS_MAX; i++)
+    {
+        if (subscribers[i] == cb)
+            subscribers[i] = NULL;  // deliver skips the hole
+    }
+    taskEXIT_CRITICAL(&subscribers_lock);
+}
+
 static void lp_uart_deliver(const uint8_t* buffer, size_t size)
 {
     for (uint8_t i = 0; i < SUBSCRIBERS_MAX; i++)

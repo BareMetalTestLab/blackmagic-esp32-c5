@@ -24,6 +24,11 @@ typedef struct
 void lp_uart_subscribe(LpUartSubCallbacks* callbacks);
 
 /**
+ * @brief Drop a subscription registered by lp_uart_subscribe
+ */
+void lp_uart_unsubscribe(LpUartSubCallbacks* callbacks);
+
+/**
  * @brief UART send bytes toward the target; safe from several tasks
  *
  * One writer at a time: each call's bytes stay contiguous on the line.

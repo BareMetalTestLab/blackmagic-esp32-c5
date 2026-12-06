@@ -7,13 +7,13 @@
 #include <esp_log.h>
 #include <driver/usb_serial_jtag.h>
 
-#include "uart-gdb.h"
+#include "usb_serial-gdb.h"
 #include <gdb-glue.h>
 
-#define TAG "uart-gdb"
+#define TAG "usb_serial-gdb"
 
-#define USB_GDB_RX_BUF_SIZE 4096
-#define USB_GDB_TX_BUF_SIZE 4096
+#define USB_GDB_RX_BUF_SIZE   4096
+#define USB_GDB_TX_BUF_SIZE   4096
 #define USB_GDB_IO_TIMEOUT_MS 100
 
 typedef struct
@@ -21,29 +21,35 @@ typedef struct
     bool connected;
 } UartGDB;
 
-static UartGDB uart_gdb;
+static UartGDB usb_serial_gdb = {false};
 
 static void delay(uint32_t ms)
 {
     vTaskDelay(ms / portTICK_PERIOD_MS);
 }
 
-bool uart_gdb_connected(void)
+bool usb_serial_gdb_connected(void)
 {
-    return uart_gdb.connected;
+#ifdef ENABLE_USB_GDB
+    return usb_serial_gdb.connected;
+#else
+    return false;
+#endif
 }
 
-void uart_gdb_send(uint8_t* buffer, size_t size)
+void usb_serial_gdb_send(uint8_t* buffer, size_t size)
 {
+#ifdef ENABLE_USB_GDB
     int to_write = size;
     while (to_write > 0)
     {
-        int written = usb_serial_jtag_write_bytes(buffer + (size - to_write), to_write,
-                                                  pdMS_TO_TICKS(USB_GDB_IO_TIMEOUT_MS));
+        int written =
+            usb_serial_jtag_write_bytes(buffer + (size - to_write), to_write, pdMS_TO_TICKS(USB_GDB_IO_TIMEOUT_MS));
         if (written < 0)
             return;
         to_write -= written;
     }
+#endif
 }
 
 static void receive_and_send_to_gdb(void)
@@ -77,13 +83,10 @@ static void receive_and_send_to_gdb(void)
     }
 }
 
-static void uart_gdb_server_task(void* pvParameters)
+static void usb_serial_gdb_server_task(void* pvParameters)
 {
-    uart_gdb.connected = false;
+    usb_serial_gdb.connected = false;
 
-    // The console/logs live on UART0, so the USB-Serial-JTAG peripheral is free
-    // for the GDB transport. The USB peripheral has no pins and no baud rate:
-    // only the driver ring buffer sizes need to be configured.
     usb_serial_jtag_driver_config_t usb_config = {
         .rx_buffer_size = USB_GDB_RX_BUF_SIZE,
         .tx_buffer_size = USB_GDB_TX_BUF_SIZE,
@@ -100,19 +103,19 @@ static void uart_gdb_server_task(void* pvParameters)
 
     ESP_LOGI(TAG, "GDB over USB-Serial-JTAG started");
 
-    uart_gdb.connected = true;
+    usb_serial_gdb.connected = true;
 
     receive_and_send_to_gdb();
 
     // Unreachable in normal operation
-    uart_gdb.connected = false;
+    usb_serial_gdb.connected = false;
     usb_serial_jtag_driver_uninstall();
     vTaskDelete(NULL);
 }
 
-void uart_gdb_server_init(void)
+void usb_serial_gdb_server_init(void)
 {
-    uart_gdb.connected = false;
-
-    xTaskCreate(uart_gdb_server_task, "uart_gdb_server", 4096, NULL, 5, NULL);
+#ifdef ENABLE_USB_GDB
+    xTaskCreate(usb_serial_gdb_server_task, "uart_gdb_server", 4096, NULL, 5, NULL);
+#endif
 }

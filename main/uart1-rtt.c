@@ -1,39 +1,39 @@
-#include <stdint.h>
-#include <stddef.h>
-#include <string.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
-#include <esp_err.h>
-#include <esp_log.h>
-#include <driver/uart.h>
-
-#include "uart-rtt.h"
+#include "uart1-rtt.h"
 
 #ifdef ENABLE_RTT
+
+#    include <stdint.h>
+#    include <stddef.h>
+#    include <string.h>
+#    include <freertos/FreeRTOS.h>
+#    include <freertos/task.h>
+#    include <esp_err.h>
+#    include <esp_log.h>
+#    include <driver/uart.h>
+
 #    include "rtt_if_esp32.h"
-#endif
 
-#define TAG "uart-rtt"
+#    define TAG "uart1-rtt"
 
-#define UART_RTT_BAUD_RATE     115200
-#define UART_RTT_TX_PIN        10
-#define UART_RTT_RX_PIN        9
-#define UART_RTT_RX_BUF_SIZE   4096
-#define UART_RTT_TX_BUF_SIZE   4096
-#define UART_RTT_IO_TIMEOUT_MS 100
+#    define UART_RTT_BAUD_RATE     115200
+#    define UART_RTT_TX_PIN        10
+#    define UART_RTT_RX_PIN        9
+#    define UART_RTT_RX_BUF_SIZE   4096
+#    define UART_RTT_TX_BUF_SIZE   4096
+#    define UART_RTT_IO_TIMEOUT_MS 100
 
 typedef struct
 {
     bool connected;
 } UartRTT;
 
-static bool uart_rtt_connected(void* context)
+static bool uart1_rtt_connected(void* context)
 {
     UartRTT* uart_rtt = (UartRTT*) context;
     return uart_rtt->connected;
 }
 
-static void uart_rtt_send(const uint8_t* buffer, size_t size, void* context)
+static void uart1_rtt_send(const uint8_t* buffer, size_t size, void* context)
 {
     UartRTT* uart_rtt = (UartRTT*) context;
     if (!uart_rtt->connected)
@@ -53,7 +53,6 @@ static void uart_rtt_send(const uint8_t* buffer, size_t size, void* context)
     }
 }
 
-#ifdef ENABLE_RTT
 static void receive_and_send_to_rtt(void)
 {
     uint8_t buffer_rx[128];
@@ -68,14 +67,11 @@ static void receive_and_send_to_rtt(void)
         }
     } while (rx_size > 0);
 }
-#endif
 
-static void uart_rtt_server_task(void* pvParameters)
+static void uart1_rtt_task(void* pvParameters)
 {
     UartRTT uart_rtt = {.connected = false};
 
-    RttSubCallbacks cb = {uart_rtt_connected, uart_rtt_send, &uart_rtt};
-    rtt_subscribe_sender(&cb);
     // The console/logs live on UART0 and GDB on the USB-Serial-JTAG peripheral,
     // so UART1 is free for the RTT transport via an external USB-to-TTL adapter.
     uart_config_t uart_config = {
@@ -114,6 +110,11 @@ static void uart_rtt_server_task(void* pvParameters)
         return;
     }
 
+    // subscribe only once the transport is up: a dead task must not leave its
+    // stack-allocated callbacks behind in the table
+    RttSubCallbacks cb = {uart1_rtt_connected, uart1_rtt_send, &uart_rtt};
+    rtt_subscribe_sender(&cb);
+
     ESP_LOGI(TAG,
              "RTT over UART1 started (TX=%d, RX=%d, %d baud)",
              UART_RTT_TX_PIN,
@@ -124,26 +125,21 @@ static void uart_rtt_server_task(void* pvParameters)
     // the link is considered "connected" and is served forever.
     uart_rtt.connected = true;
 
-#ifdef ENABLE_RTT
     while (1)
     {
         receive_and_send_to_rtt();
     }
-#else
-    // Nothing to do without RTT support: drain RX so the buffer does not fill up.
-    uint8_t dummy;
-    while (uart_read_bytes(UART_NUM_1, &dummy, 1, portMAX_DELAY) > 0)
-    {
-    }
-#endif
 
     // Unreachable in normal operation
     uart_rtt.connected = false;
     uart_driver_delete(UART_NUM_1);
     vTaskDelete(NULL);
 }
+#endif // ENABLE_RTT
 
-void uart_rtt_server_init(void)
+void uart1_rtt_init(void)
 {
-    xTaskCreate(uart_rtt_server_task, "uart_rtt_server", 4096, NULL, 5, NULL);
+#ifdef ENABLE_RTT
+    xTaskCreate(uart1_rtt_task, "uart_rtt_task", 4096, NULL, 5, NULL);
+#endif
 }

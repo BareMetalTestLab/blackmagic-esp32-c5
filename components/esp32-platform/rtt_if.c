@@ -96,6 +96,17 @@ void rtt_subscribe_sender(RttSubCallbacks* cb)
         ESP_LOGW(TAG, "RTT subscriber table full, a transport is muted");
 }
 
+void rtt_unsubscribe_sender(RttSubCallbacks* cb)
+{
+    taskENTER_CRITICAL(&subscribers_lock);
+    for (uint8_t i = 0; i < SUBSCRIBERS_MAX; i++)
+    {
+        if (subscribers[i] == cb)
+            subscribers[i] = NULL;  // deliver skips the hole
+    }
+    taskEXIT_CRITICAL(&subscribers_lock);
+}
+
 static void rtt_deliver(const uint8_t* buffer, size_t size)
 {
     for (uint8_t i = 0; i < SUBSCRIBERS_MAX; i++)

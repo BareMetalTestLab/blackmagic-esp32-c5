@@ -27,8 +27,8 @@ void network_gdb_send(uint8_t *buffer, size_t size);
 
 #ifdef ENABLE_USB_GDB
 /* GDB over UART */
-bool uart_gdb_connected(void);
-void uart_gdb_send(uint8_t *buffer, size_t size);
+bool usb_serial_gdb_connected(void);
+void usb_serial_gdb_send(uint8_t *buffer, size_t size);
 #endif
 
 /* USB-CDC */
@@ -116,9 +116,9 @@ void gdb_if_putchar(unsigned char c, int flush)
         }
     }
 #ifdef ENABLE_USB_GDB
-    else if(uart_gdb_connected())
+    else if(usb_serial_gdb_connected())
     {
-        uart_gdb_send(&c, 1);
+        usb_serial_gdb_send(&c, 1);
     }
 #endif
     else

@@ -10,13 +10,13 @@
 #include <lwip/sys.h>
 #include <lwip/netdb.h>
 
-#include "network-serial.h"
+#include "network-lp_uart.h"
 
 #define SERIAL_PORT 2347
 #define KEEPALIVE_IDLE 5
 #define KEEPALIVE_INTERVAL 5
 #define KEEPALIVE_COUNT 3
-#define TAG "network-serial"
+#define TAG "network-lp_uart"
 
 typedef struct
 {
@@ -26,26 +26,16 @@ typedef struct
 
 static NetworkSerial network_serial;
 
-bool network_serial_connected(void)
+/* LP UART uplink: bytes arrive while a client is connected */
+static bool _lp_uart_connected(void* context)
 {
+    (void) context;
     return network_serial.connected;
 }
 
-/* LP UART uplink: bytes arrive while a client is connected */
-static bool serial_lp_uart_connected(void* context)
+static void _lp_uart_send(const uint8_t* buffer, size_t size, void* context)
 {
     (void) context;
-    return network_serial_connected();
-}
-
-static void serial_lp_uart_send(const uint8_t* buffer, size_t size, void* context)
-{
-    (void) context;
-    network_serial_send((uint8_t*) buffer, size);
-}
-
-void network_serial_send(uint8_t *buffer, size_t size)
-{
     if (!network_serial.connected || network_serial.socket_id < 0)
         return;
 
@@ -62,7 +52,6 @@ void network_serial_send(uint8_t *buffer, size_t size)
         to_write -= written;
     }
 }
-
 
 static void receive_and_send_to_serial(void)
 {
@@ -174,11 +163,11 @@ CLEAN_UP:
     vTaskDelete(NULL);
 }
 
-void network_serial_init(void)
+void network_lp_uart_init(void)
 {
     static LpUartSubCallbacks lp_uart_cb = {
-        .connected_callback = serial_lp_uart_connected,
-        .send_callback      = serial_lp_uart_send,
+        .connected_callback = _lp_uart_connected,
+        .send_callback      = _lp_uart_send,
     };
     lp_uart_subscribe(&lp_uart_cb);
 

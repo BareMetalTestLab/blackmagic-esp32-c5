@@ -72,8 +72,18 @@ void __attribute__((always_inline)) platform_swdio_mode_drive(void)
     esp_rom_gpio_connect_out_signal(SWCLK_PIN, SIG_GPIO_OUT_IDX, false, false);
 }
 
+void __attribute__((always_inline)) platform_gpio_out_mode(int32_t gpio_num)
+{
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(gpio_num))
+        return;
+    GPIO.enable_w1ts.val = (0x1 << gpio_num);
+    esp_rom_gpio_connect_out_signal(gpio_num, SIG_GPIO_OUT_IDX, false, false);
+}
+
 void __attribute__((always_inline)) platform_gpio_set_level(int32_t gpio_num, uint32_t value)
 {
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(gpio_num))
+        return;
     if (value)
     {
         GPIO.out_w1ts.val = (1 << gpio_num);
@@ -86,27 +96,31 @@ void __attribute__((always_inline)) platform_gpio_set_level(int32_t gpio_num, ui
 
 void __attribute__((always_inline)) platform_gpio_set(int32_t gpio_num)
 {
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(gpio_num))
+        return;
     GPIO.out_w1ts.val = (1 << gpio_num);
 }
 
 void __attribute__((always_inline)) platform_gpio_clear(int32_t gpio_num)
 {
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(gpio_num))
+        return;
     GPIO.out_w1tc.val = (1 << gpio_num);
 }
 
 int __attribute__((always_inline)) platform_gpio_get_level(int32_t gpio_num)
 {
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(gpio_num))
+        return 0;
     int level = (GPIO.in.val >> gpio_num) & 0x1;
     return level;
 }
 
 // init platform
-void platform_init()
+void platform_init(void)
 {
     gdb_glue_init();
-#ifdef ENABLE_RTT
     rtt_if_init();
-#endif
 }
 
 // set reset target pin level

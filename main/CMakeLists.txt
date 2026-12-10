@@ -10,6 +10,7 @@ idf_component_register(SRCS
     "network-bmcloud-ws.c"
     "just_flasher.c"
     "lp_uart.c"
+    "probe.c"
     "network.c"
     "main.c"
     "network-http.c"

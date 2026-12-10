@@ -30,7 +30,10 @@ JustFlasherError just_flasher_begin(bool use_swd, uint32_t lock_wait_ms);
  * target could not be taken. */
 target_s* just_flasher_stream_begin(uint32_t lock_wait_ms);
 void      just_flasher_stream_end(void);
-bool      just_flasher_stream_active(void);
+
+/* The attached target while the stream holds it, NULL otherwise; the gdb
+ * pump thread polls it */
+target_s* just_flasher_stream_target(void);
 
 /* Erase length bytes at addr, length == 0 erases the whole main flash bank */
 JustFlasherError just_flasher_erase(uint32_t addr, size_t length);

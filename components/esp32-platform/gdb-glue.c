@@ -31,9 +31,6 @@ bool usb_serial_gdb_connected(void);
 void usb_serial_gdb_send(uint8_t *buffer, size_t size);
 #endif
 
-/* USB-CDC */
-void usb_gdb_tx_char(uint8_t c, bool flush);
-
 size_t gdb_glue_get_free_size(void)
 {
     return xStreamBufferSpacesAvailable(gdb_glue.rx_stream);

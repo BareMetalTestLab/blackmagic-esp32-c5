@@ -14,6 +14,9 @@ add_definitions(-DENABLE_USB_GDB=1)
 add_definitions(-DPB_ENABLE_UNSAFE_DECODE_ONEOF_CALLBACKS=1)
 # Serial bridge UART0 <-> LP UART
 # add_definitions(-DENABLE_UART_SERIAL=1)
+add_definitions(-DGPIO_MD_PIN=7)
+add_definitions(-DGPIO_IDLE_PIN=8)
+
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # "Trim" the build. Include the minimal set of components, main, and anything it depends on.

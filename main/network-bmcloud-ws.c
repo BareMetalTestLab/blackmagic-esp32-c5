@@ -57,16 +57,12 @@ struct ws_peripheral_s
     size_t               up_stream_size;  // 0 = the peripheral has no uplink
     StreamBufferHandle_t up_stream;       // created in bmcloud_ws_start, NULL until then
 
-    target_s* stream_target;  // attached while streaming, job loop only
-
     /* The server opened a stream: claim it (set stream_id) or refuse */
     void (*open)(ws_peripheral_t* p, uint32_t stream_id);
     /* Payload toward the peripheral on its open stream */
     void (*data)(ws_peripheral_t* p, const uint8_t* data, size_t len);
     /* The stream is gone (server frame, disconnect, stop): drop the id */
     void (*close)(ws_peripheral_t* p);
-    /* Job loop service, called every round whether open or not */
-    void (*poll)(ws_peripheral_t* p);
     /* Target → server bytes; drops them while the stream is closed */
     void (*feed)(ws_peripheral_t* p, bmcloud_ws_t* ws, const uint8_t* data, size_t len);
 };
@@ -127,11 +123,6 @@ static void stub_stream_close(ws_peripheral_t* p)
     p->stream_id = 0;
 }
 
-static void stub_stream_poll(ws_peripheral_t* p)
-{
-    (void) p;
-}
-
 static void stub_stream_feed(ws_peripheral_t* p, bmcloud_ws_t* ws, const uint8_t* data, size_t len)
 {
     (void) ws;
@@ -149,6 +140,23 @@ static void rtt_stream_open(ws_peripheral_t* p, uint32_t stream_id)
         ESP_LOGW(TAG, "Stream %u: a gdb session owns the target, ignored", (unsigned) stream_id);
         return;
     }
+    if (p->stream_id != 0)
+    {
+        ESP_LOGW(TAG, "Stream %u: rtt0 is already open as %u, ignored", (unsigned) stream_id, (unsigned) p->stream_id);
+        return;
+    }
+
+    // attach right here: the gdb pump thread picks the target up and polls it
+    target_s* target = just_flasher_stream_begin(1000);
+    if (target == NULL)
+    {
+        ESP_LOGW(TAG, "Stream %u: target not taken, stream refused", (unsigned) stream_id);
+        return;
+    }
+    rtt_enabled = true;
+    rtt_found   = false;
+    memset(rtt_channel, 0, sizeof(rtt_channel));
+
     // a fresh open discards whatever the previous stream left buffered
     xStreamBufferReset(p->up_stream);
     p->stream_id = stream_id;
@@ -163,45 +171,14 @@ static void rtt_stream_data(ws_peripheral_t* p, const uint8_t* data, size_t len)
 
 static void rtt_stream_close(ws_peripheral_t* p)
 {
-    // the target is released by the poll on its next round
-    p->stream_id = 0;
-}
-
-/* The RTT stream rides the job loop thread: while the stream owns the
- * target, jobs are refused, so flashing and polling never contend.
- * Attaches on the first call after an open, polls, releases on close. */
-static void rtt_stream_poll(ws_peripheral_t* p)
-{
     if (p->stream_id == 0)
-    {
-        if (p->stream_target != NULL)  // closed since the last call
-        {
-            rtt_enabled = false;
-            rtt_found   = false;
-            just_flasher_stream_end();
-            p->stream_target = NULL;
-            ESP_LOGI(TAG, "RTT stream closed, the target is released");
-        }
-        return;
-    }
+        return;  // an open that never happened, or a duplicate close
+    p->stream_id = 0;
 
-    if (p->stream_target == NULL)  // fresh open: take the target
-    {
-        target_s* target = just_flasher_stream_begin(1000);
-        if (target == NULL)
-        {
-            ESP_LOGW(TAG, "RTT stream %u: target not taken, stream dropped", (unsigned) p->stream_id);
-            p->stream_id = 0;
-            return;
-        }
-        rtt_enabled = true;
-        rtt_found   = false;
-        memset(rtt_channel, 0, sizeof(rtt_channel));
-        p->stream_target = target;
-        ESP_LOGI(TAG, "RTT stream %u polling", (unsigned) p->stream_id);
-    }
-
-    poll_rtt(p->stream_target);  // rate-limits itself via rtt_poll_ms
+    rtt_enabled = false;
+    rtt_found   = false;
+    just_flasher_stream_end();
+    ESP_LOGI(TAG, "RTT stream closed, the target is released");
 }
 
 /* --- uart0: the target serial line on the LP UART while the stream is open --- */
@@ -244,7 +221,6 @@ static const ws_peripheral_t ws_peripheral_defs[WS_PERIPHERALS_COUNT] = {
             .open  = stub_stream_open,
             .data  = stub_stream_data,
             .close = stub_stream_close,
-            .poll  = stub_stream_poll,
             .feed  = stub_stream_feed,
         },
     [WS_PER_RTT] =
@@ -254,7 +230,6 @@ static const ws_peripheral_t ws_peripheral_defs[WS_PERIPHERALS_COUNT] = {
             .open           = rtt_stream_open,
             .data           = rtt_stream_data,
             .close          = rtt_stream_close,
-            .poll           = rtt_stream_poll,
             .feed           = uplink_stream_feed,
         },
     [WS_PER_UART] =
@@ -264,7 +239,6 @@ static const ws_peripheral_t ws_peripheral_defs[WS_PERIPHERALS_COUNT] = {
             .open           = uart_stream_open,
             .data           = uart_stream_data,
             .close          = uart_stream_close,
-            .poll           = stub_stream_poll,
             .feed           = uplink_stream_feed,
         },
 };
@@ -539,15 +513,6 @@ static void ws_event_handler(void* arg, esp_event_base_t base, int32_t event_id,
     default:
         break;
     }
-}
-
-/* The streams ride the job loop thread: while a stream owns the target,
- * jobs are refused, so flashing and polling never contend. Every peripheral
- * gets a round: attach on open, poll, release on close. */
-void bmcloud_ws_stream_poll(bmcloud_ws_t* ws, ws_peripheral_id_t peripheral_id)
-{
-    assert(ws);
-    ws->peripherals[peripheral_id].poll(&ws->peripherals[peripheral_id]);
 }
 
 void bmcloud_ws_sender_task(void* pvParameters)

@@ -9,6 +9,7 @@ void platform_init(void);
 void platform_swdio_mode_float(void);
 void platform_swdio_mode_drive(void);
 void platform_jtag_pins_init(void);
+void platform_gpio_out_mode(int32_t gpio_num);
 void platform_gpio_set_level(int32_t gpio_num, uint32_t value);
 void platform_gpio_set(int32_t gpio_num);
 void platform_gpio_clear(int32_t gpio_num);

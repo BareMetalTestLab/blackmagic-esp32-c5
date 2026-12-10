@@ -341,17 +341,9 @@ static void network_bmcloud_task(void* pvParameters)
         // Presence, job pushes and firmware transfers; the client reconnects on its own
         bmcloud_ws_ensure(ws, host, token);
 
-        uint32_t wait_ms = CLOUD_POLL_PERIOD_MS;
-        for (uint8_t i = 0; i < WS_PERIPHERALS_COUNT; i++)
-        {
-            if (bmcloud_ws_stream_active(ws, i))
-            {
-                wait_ms = 0;
-            }
-        }
-
+        // stream polling lives in the gdb pump; the job loop just paces
         BmChannelJobType job;
-        if (bmcloud_ws_job_pop(ws, &job, pdMS_TO_TICKS(wait_ms)))
+        if (bmcloud_ws_job_pop(ws, &job, pdMS_TO_TICKS(CLOUD_POLL_PERIOD_MS)))
         {
             if (job.job_id == last_job_id)
             {
@@ -367,11 +359,6 @@ static void network_bmcloud_task(void* pvParameters)
                 last_job_id = job.job_id;
                 last_job_ok = run_job(ws, &job);
             }
-        }
-
-        for (uint8_t i = 0; i < WS_PERIPHERALS_COUNT; i++)
-        {
-            bmcloud_ws_stream_poll(ws, i);
         }
     }
     mstring_free(host);

@@ -65,5 +65,3 @@ void bmcloud_ws_fw_transfer_ack(bmcloud_ws_t* ws, uint32_t transfer_id, uint64_t
  * path directly; for the uplink: */
 bool bmcloud_ws_stream_active(bmcloud_ws_t* ws, ws_peripheral_id_t peripheral_id);
 void bmcloud_ws_stream_feed(bmcloud_ws_t* ws, ws_peripheral_id_t peripheral_id, const uint8_t* data, size_t len);
-/* Drive the open streams from the job loop: attach on open, poll, release */
-void bmcloud_ws_stream_poll(bmcloud_ws_t* ws, ws_peripheral_id_t peripheral_id);

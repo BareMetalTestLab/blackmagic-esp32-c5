@@ -107,9 +107,9 @@ void just_flasher_stream_end(void)
     flasher_release();
 }
 
-bool just_flasher_stream_active(void)
+target_s* just_flasher_stream_target(void)
 {
-    return s_stream;
+    return s_stream ? s_target : NULL;
 }
 
 JustFlasherError just_flasher_begin(bool use_swd, uint32_t lock_wait_ms)

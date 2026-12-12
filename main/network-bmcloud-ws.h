@@ -17,7 +17,7 @@ typedef struct bmcloud_ws_t bmcloud_ws_t;
 
 typedef enum
 {
-    WS_PER_SWD = 0,
+    WS_PER_SELF = 0,
     WS_PER_RTT,
     WS_PER_UART,
     WS_PERIPHERALS_COUNT
@@ -60,8 +60,8 @@ void bmcloud_ws_fw_transfer_reset(bmcloud_ws_t* ws);
 void bmcloud_ws_fw_transfer_ack(bmcloud_ws_t* ws, uint32_t transfer_id, uint64_t received_bytes);
 
 /* Peripheral streams: the server opens them by peripheral name and several
- * may run in parallel. "rtt0" is served; "swd"/"uart0" are advertised but
- * refuse streams until implemented. RTT downlink lands in the RTT receive
- * path directly; for the uplink: */
+ * may run in parallel. "rtt0" is the target console, "uart0" the target
+ * serial line, "self" the device log (uplink-only). Downlink lands in the
+ * peripheral's receive path directly; for the uplink: */
 bool bmcloud_ws_stream_active(bmcloud_ws_t* ws, ws_peripheral_id_t peripheral_id);
 void bmcloud_ws_stream_feed(bmcloud_ws_t* ws, ws_peripheral_id_t peripheral_id, const uint8_t* data, size_t len);

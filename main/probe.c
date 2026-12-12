@@ -30,9 +30,6 @@ static void probe_gdb_task(void* pvParameters)
 {
     (void) pvParameters;
 
-    platform_gpio_out_mode(idle_pin);
-    platform_gpio_set_level(idle_pin, 0);
-
     while (1)
     {
         platform_gpio_set_level(idle_pin, 0);
@@ -77,6 +74,7 @@ static void probe_gdb_task(void* pvParameters)
 void probe_init(void)
 {
     platform_init();
+    platform_gpio_out_mode(idle_pin);
 
     xTaskCreate(probe_gdb_task, "gdb_thread", 4096, NULL, 5, NULL);
 }

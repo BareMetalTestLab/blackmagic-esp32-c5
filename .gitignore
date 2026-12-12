@@ -79,3 +79,4 @@ Desktop.ini
 
 # User-specific VSCode settings
 .vscode/settings.json
+.mcp.json

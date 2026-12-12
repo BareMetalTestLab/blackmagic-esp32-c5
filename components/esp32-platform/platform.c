@@ -78,6 +78,7 @@ void __attribute__((always_inline)) platform_gpio_out_mode(int32_t gpio_num)
         return;
     GPIO.enable_w1ts.val = (0x1 << gpio_num);
     esp_rom_gpio_connect_out_signal(gpio_num, SIG_GPIO_OUT_IDX, false, false);
+    platform_gpio_set_level(gpio_num, 0);
 }
 
 void __attribute__((always_inline)) platform_gpio_set_level(int32_t gpio_num, uint32_t value)

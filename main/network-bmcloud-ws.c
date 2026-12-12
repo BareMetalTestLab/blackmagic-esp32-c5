@@ -10,7 +10,9 @@
 #include <esp_crt_bundle.h>
 #include <esp_timer.h>
 #include <esp_websocket_client.h>
+#include <reent.h>
 #include <string.h>
+#include <unistd.h>
 #include "esp_log.h"
 #include "gdb_main.h"
 #include "just_flasher.h"
@@ -22,12 +24,12 @@
 
 /* --- Device websocket: presence, job push and firmware transfer channel --- */
 
-#define WS_BUFFER_SIZE      (1024)             // transport read granularity; frames reassemble regardless
-#define WS_RX_MAX           (8 * 1024 + 512)   // a whole TransferChunk frame plus envelope overhead
-#define WS_STREAM_SIZE      (8 * 1024 + 512)   // one chunk in flight; TCP backpressure holds the rest
-#define WS_JOB_QUEUE_LEN    (4)                // the server replays pending jobs on reconnect
-#define WS_REPORT_QUEUE_LEN (8)                // at-least-once; drops are tolerable, silence is not
-#define WS_SEND_BLOCK_MS    (30 * 1000)        // stream write bound: the up-front image erase takes ~15 s
+#define WS_BUFFER_SIZE      (1024)            // transport read granularity; frames reassemble regardless
+#define WS_RX_MAX           (8 * 1024 + 512)  // a whole TransferChunk frame plus envelope overhead
+#define WS_STREAM_SIZE      (8 * 1024 + 512)  // one chunk in flight; TCP backpressure holds the rest
+#define WS_JOB_QUEUE_LEN    (4)               // the server replays pending jobs on reconnect
+#define WS_REPORT_QUEUE_LEN (8)               // at-least-once; drops are tolerable, silence is not
+#define WS_SEND_BLOCK_MS    (30 * 1000)       // stream write bound: the up-front image erase takes ~15 s
 #define WS_TX_TIMEOUT_MS \
     (500)  // sends share only the tx lock with pings (SEPARATE_TX_LOCK); the bound just notices a dead peer
 #define WS_ACK_TIMEOUT_MS (10 * 1000)  // a stalled receiver fails the transfer
@@ -58,13 +60,11 @@ struct ws_peripheral_s
     StreamBufferHandle_t up_stream;       // created in bmcloud_ws_start, NULL until then
 
     /* The server opened a stream: claim it (set stream_id) or refuse */
-    void (*open)(ws_peripheral_t* p, uint32_t stream_id);
+    void (*open)(ws_peripheral_t* p, bmcloud_ws_t* ws, uint32_t stream_id);
     /* Payload toward the peripheral on its open stream */
     void (*data)(ws_peripheral_t* p, const uint8_t* data, size_t len);
     /* The stream is gone (server frame, disconnect, stop): drop the id */
     void (*close)(ws_peripheral_t* p);
-    /* Target → server bytes; drops them while the stream is closed */
-    void (*feed)(ws_peripheral_t* p, bmcloud_ws_t* ws, const uint8_t* data, size_t len);
 };
 
 struct bmcloud_ws_t
@@ -105,35 +105,53 @@ struct bmcloud_ws_t
     ws_peripheral_t peripherals[WS_PERIPHERALS_COUNT];
 };
 
-/* --- stubs: advertised, but the stream is not served yet --- */
+static bmcloud_ws_t* s_log_ws = NULL;  // the single instance, set once at start; the console tap finds it here
 
-static void stub_stream_open(ws_peripheral_t* p, uint32_t stream_id)
+extern ssize_t __real__write_r(struct _reent* r, int fd, const void* data, size_t size);
+
+ssize_t __wrap__write_r(struct _reent* r, int fd, const void* data, size_t size)
 {
-    ESP_LOGW(TAG, "Stream %u: %s is not implemented, ignored", (unsigned) stream_id, p->name);
+    bmcloud_ws_t* ws = s_log_ws;
+    if (ws != NULL && (fd == STDOUT_FILENO || fd == STDERR_FILENO))
+        bmcloud_ws_stream_feed(ws, WS_PER_SELF, (const uint8_t*) data, size);
+    return __real__write_r(r, fd, data, size);
 }
 
-static void stub_stream_data(ws_peripheral_t* p, const uint8_t* data, size_t len)
+static void self_stream_open(ws_peripheral_t* p, bmcloud_ws_t* ws, uint32_t stream_id)
+{
+    s_log_ws = ws;  // the console tap may mirror from this point on
+    if (p->stream_id != 0)
+    {
+        ESP_LOGW(TAG,
+                 "Stream %u: the log stream is already open as %u, ignored",
+                 (unsigned) stream_id,
+                 (unsigned) p->stream_id);
+        return;
+    }
+    // a fresh open discards whatever the previous stream left buffered
+    xStreamBufferReset(p->up_stream);
+    p->stream_id = stream_id;
+    ESP_LOGI(TAG, "Log stream %u open", (unsigned) stream_id);
+}
+
+static void self_stream_data(ws_peripheral_t* p, const uint8_t* data, size_t len)
 {
     (void) data;
-    ESP_LOGW(TAG, "%s: %u downlink bytes dropped, stream not implemented", p->name, (unsigned) len);
+    // the log stream is uplink-only: nothing on the device consumes log input
+    ESP_LOGD(TAG, "%s: %u downlink bytes dropped", p->name, (unsigned) len);
 }
 
-static void stub_stream_close(ws_peripheral_t* p)
+static void self_stream_close(ws_peripheral_t* p)
 {
-    p->stream_id = 0;
-}
-
-static void stub_stream_feed(ws_peripheral_t* p, bmcloud_ws_t* ws, const uint8_t* data, size_t len)
-{
-    (void) ws;
-    (void) data;
-    ESP_LOGW(TAG, "%s: %u uplink bytes dropped, stream not implemented", p->name, (unsigned) len);
+    p->stream_id = 0;  // the console tap drops lines on the floor until the next open
+    s_log_ws = NULL;  // the console tap stops mirroring
 }
 
 /* --- rtt0: target console both ways while the stream is open --- */
 
-static void rtt_stream_open(ws_peripheral_t* p, uint32_t stream_id)
+static void rtt_stream_open(ws_peripheral_t* p, bmcloud_ws_t* ws, uint32_t stream_id)
 {
+    (void) ws;
     // the stream is junior to a gdb session: it must not steal its target
     if (cur_target != NULL)
     {
@@ -182,8 +200,9 @@ static void rtt_stream_close(ws_peripheral_t* p)
 }
 
 /* --- uart0: the target serial line on the LP UART while the stream is open --- */
-static void uart_stream_open(ws_peripheral_t* p, uint32_t stream_id)
+static void uart_stream_open(ws_peripheral_t* p, bmcloud_ws_t* ws, uint32_t stream_id)
 {
+    (void) ws;
     p->stream_id = stream_id;
     ESP_LOGI(TAG, "UART stream %u open", (unsigned) stream_id);
 }
@@ -201,27 +220,16 @@ static void uart_stream_close(ws_peripheral_t* p)
     p->stream_id = 0;
 }
 
-/* Target → server bytes for any uplink-shipping peripheral (rtt0, uart0) */
-static void uplink_stream_feed(ws_peripheral_t* p, bmcloud_ws_t* ws, const uint8_t* data, size_t len)
-{
-    if (p->stream_id == 0 || data == NULL || len == 0)
-        return;
-    size_t sent = xStreamBufferSend(p->up_stream, data, len, 0);
-    if (sent < len)
-        ESP_LOGW(TAG, "%s uplink full, dropped %u bytes", p->name, (unsigned) (len - sent));
-    xEventGroupSetBits(ws->events, WS_EVT_STREAM);
-}
-
 /* The initial state of the peripherals table, copied into the instance by
  * bmcloud_ws_start; const and stateless */
 static const ws_peripheral_t ws_peripheral_defs[WS_PERIPHERALS_COUNT] = {
-    [WS_PER_SWD] =
+    [WS_PER_SELF] =
         {
-            .name  = "swd",
-            .open  = stub_stream_open,
-            .data  = stub_stream_data,
-            .close = stub_stream_close,
-            .feed  = stub_stream_feed,
+            .name           = "self",
+            .up_stream_size = WS_UP_STREAM_SIZE,
+            .open           = self_stream_open,
+            .data           = self_stream_data,
+            .close          = self_stream_close,
         },
     [WS_PER_RTT] =
         {
@@ -230,7 +238,6 @@ static const ws_peripheral_t ws_peripheral_defs[WS_PERIPHERALS_COUNT] = {
             .open           = rtt_stream_open,
             .data           = rtt_stream_data,
             .close          = rtt_stream_close,
-            .feed           = uplink_stream_feed,
         },
     [WS_PER_UART] =
         {
@@ -239,7 +246,6 @@ static const ws_peripheral_t ws_peripheral_defs[WS_PERIPHERALS_COUNT] = {
             .open           = uart_stream_open,
             .data           = uart_stream_data,
             .close          = uart_stream_close,
-            .feed           = uplink_stream_feed,
         },
 };
 
@@ -443,7 +449,7 @@ static void ws_handle_frame(bmcloud_ws_t* ws, esp_websocket_event_data_t* data)
                      msg.as.open.peripheral);
             break;
         }
-        p->open(p, msg.as.open.stream_id);
+        p->open(p, ws, msg.as.open.stream_id);
         break;
     }
     case BmChannelServerStreamData:
@@ -826,7 +832,11 @@ void bmcloud_ws_stream_feed(bmcloud_ws_t* ws, ws_peripheral_id_t peripheral_id, 
 {
     assert(ws);
     ws_peripheral_t* p = &ws->peripherals[peripheral_id];
-    p->feed(p, ws, data, len);
+
+    if (p->stream_id == 0 || data == NULL || len == 0)
+        return;
+    xStreamBufferSend(p->up_stream, data, len, 0);
+    xEventGroupSetBits(ws->events, WS_EVT_STREAM);
 }
 
 /* Start the websocket once host/token are known; restart when they change in the settings */

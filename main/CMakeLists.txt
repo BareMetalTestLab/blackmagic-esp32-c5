@@ -25,6 +25,10 @@ idf_component_register(SRCS
     PRIV_REQUIRES esp_wifi esp_https_server esp_http_client espressif__esp_websocket_client espressif__cjson bmcloud-channel mbedtls nvs_flash esp_driver_uart esp_driver_gpio esp_driver_usb_serial_jtag esp_app_format
     INCLUDE_DIRS "." "${CMAKE_SOURCE_DIR}/frontend/dist")
 
+# Route every stdio write (plain printf incl.) through __wrap__write_r in
+# network-bmcloud-ws.c: the cloud log stream mirrors the console while open
+idf_build_set_property(LINK_OPTIONS "-Wl,--wrap=_write_r" APPEND)
+
 # Generate frontend header file
 set(GENERATED_HEADER "${FRONTEND_DIR}/dist/network-http-page.h")
 set(FRONTEND_SOURCES

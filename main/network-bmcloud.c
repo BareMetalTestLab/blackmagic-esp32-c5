@@ -313,7 +313,7 @@ static void network_bmcloud_task(void* pvParameters)
     }
 
     RttSubCallbacks cb = {bmcloud_rtt_connected, bmcloud_rtt_send, ws};
-    rtt_subscribe_sender(&cb);
+    rtt_subscribe(&cb);
 
     LpUartSubCallbacks uart_cb = {bmcloud_uart_connected, bmcloud_uart_send, ws};
     lp_uart_subscribe(&uart_cb);

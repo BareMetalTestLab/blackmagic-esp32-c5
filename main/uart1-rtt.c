@@ -113,7 +113,7 @@ static void uart1_rtt_task(void* pvParameters)
     // subscribe only once the transport is up: a dead task must not leave its
     // stack-allocated callbacks behind in the table
     RttSubCallbacks cb = {uart1_rtt_connected, uart1_rtt_send, &uart_rtt};
-    rtt_subscribe_sender(&cb);
+    rtt_subscribe(&cb);
 
     ESP_LOGI(TAG,
              "RTT over UART1 started (TX=%d, RX=%d, %d baud)",

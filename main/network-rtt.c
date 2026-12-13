@@ -87,7 +87,7 @@ static void network_rtt_server_task(void* pvParameters)
     NetworkRTT network_rtt = {.connected = false, .socket_id = -1};
 
     RttSubCallbacks cb = {network_rtt_connected, network_rtt_send, &network_rtt};
-    rtt_subscribe_sender(&cb);
+    rtt_subscribe(&cb);
 
     if (addr_family == AF_INET)
     {

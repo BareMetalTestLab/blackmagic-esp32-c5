@@ -79,7 +79,7 @@ int rtt_if_exit(void)
 static RttSubCallbacks* subscribers[SUBSCRIBERS_MAX] = {NULL};
 static portMUX_TYPE     subscribers_lock;  // zero-initialized = unlocked
 
-void rtt_subscribe_sender(RttSubCallbacks* cb)
+void rtt_subscribe(RttSubCallbacks* cb)
 {
     taskENTER_CRITICAL(&subscribers_lock);
     for (uint8_t i = 0; i < SUBSCRIBERS_MAX; i++)
@@ -96,7 +96,7 @@ void rtt_subscribe_sender(RttSubCallbacks* cb)
         ESP_LOGW(TAG, "RTT subscriber table full, a transport is muted");
 }
 
-void rtt_unsubscribe_sender(RttSubCallbacks* cb)
+void rtt_unsubscribe(RttSubCallbacks* cb)
 {
     taskENTER_CRITICAL(&subscribers_lock);
     for (uint8_t i = 0; i < SUBSCRIBERS_MAX; i++)

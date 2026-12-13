@@ -116,6 +116,10 @@ ProbeError probe_target_begin(bool use_swd, bool halt, uint32_t lock_wait_ms)
         target_halt_resume(s_target, false);
         s_stream = true;
         ESP_LOGI(TAG, "Target attached for the RTT stream");
+        // Raw EOT into the gdb rx stream: the pump is parked in
+        // gdb_packet_receive() and only an incoming byte makes it loop and
+        // notice s_stream. With no target attached gdb_main ignores \x04
+        gdb_glue_receive((uint8_t*) "\x04", 1);
         return ProbeOk;
     }
 

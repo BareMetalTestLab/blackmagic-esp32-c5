@@ -144,7 +144,7 @@ esp_err_t target_flash_upload_post_handler(httpd_req_t* req)
              data_start_offset);
 
     // Step 2: Take exclusive ownership of the target and prepare it
-    JustFlasherError err = just_flasher_begin(params.use_swd, FLASHER_LOCK_WAIT_MS);
+    JustFlasherError err = just_flasher_begin(params.use_swd, true, FLASHER_LOCK_WAIT_MS);
     if (err != JustFlasherOk)
     {
         ESP_LOGE(TAG, "Failed to start flash operation: %s", just_flasher_err_str(err));
@@ -288,7 +288,7 @@ esp_err_t target_flash_erase_post_handler(httpd_req_t* req)
     flash_params_t params = flash_params(req);
 
     // Step 1: Take exclusive ownership of the target and prepare it
-    JustFlasherError err = just_flasher_begin(params.use_swd, FLASHER_LOCK_WAIT_MS);
+    JustFlasherError err = just_flasher_begin(params.use_swd, true, FLASHER_LOCK_WAIT_MS);
     if (err != JustFlasherOk)
     {
         ESP_LOGE(TAG, "Failed to start erase operation: %s", just_flasher_err_str(err));
@@ -345,7 +345,7 @@ esp_err_t target_flash_read_post_handler(httpd_req_t* req)
     }
 
     // Step 1: Take exclusive ownership of the target and prepare it
-    JustFlasherError err = just_flasher_begin(params.use_swd, FLASHER_LOCK_WAIT_MS);
+    JustFlasherError err = just_flasher_begin(params.use_swd, true, FLASHER_LOCK_WAIT_MS);
     if (err != JustFlasherOk)
     {
         ESP_LOGE(TAG, "Failed to start read operation: %s", just_flasher_err_str(err));

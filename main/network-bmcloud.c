@@ -169,7 +169,7 @@ static bool flash_from_transfer(bmcloud_ws_t* ws, const BmChannelJobType* job, c
         return false;
     }
 
-    JustFlasherError ferr = just_flasher_begin(true, CLOUD_FLASHER_LOCK_WAIT_MS);
+    JustFlasherError ferr = just_flasher_begin(true, true, CLOUD_FLASHER_LOCK_WAIT_MS);
     if (ferr != JustFlasherOk)
     {
         *error = just_flasher_err_str(ferr);

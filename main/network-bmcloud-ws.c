@@ -165,10 +165,13 @@ static void rtt_stream_open(ws_peripheral_t* p, bmcloud_ws_t* ws, uint32_t strea
     }
 
     // attach right here: the gdb pump thread picks the target up and polls it
-    target_s* target = just_flasher_stream_begin(1000);
-    if (target == NULL)
+    JustFlasherError err = just_flasher_begin(true, false, 1000);
+    if (err != JustFlasherOk)
     {
-        ESP_LOGW(TAG, "Stream %u: target not taken, stream refused", (unsigned) stream_id);
+        ESP_LOGW(TAG,
+                 "Stream %u: target not taken (%s), stream refused",
+                 (unsigned) stream_id,
+                 just_flasher_err_str(err));
         return;
     }
     rtt_enabled = true;
@@ -195,7 +198,7 @@ static void rtt_stream_close(ws_peripheral_t* p)
 
     rtt_enabled = false;
     rtt_found   = false;
-    just_flasher_stream_end();
+    just_flasher_abort();  // the stream wrote nothing: detach and release is the whole ending
     ESP_LOGI(TAG, "RTT stream closed, the target is released");
 }
 

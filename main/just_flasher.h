@@ -19,21 +19,17 @@ typedef enum
 } JustFlasherError;
 
 /* Take exclusive ownership of the target and prepare it for an operation:
- * gdb-glue reset handshake, SWD/JTAG scan, attach, halt.
- * lock_wait_ms bounds the wait while another flash operation is running.
- * On any error the target is already released, flasher_abort() is not needed. */
-JustFlasherError just_flasher_begin(bool use_swd, uint32_t lock_wait_ms);
+ * gdb-glue reset handshake, SWD/JTAG scan, attach. halt leaves the target
+ * halted for flashing; otherwise it is resumed right away and the session
+ * becomes the RTT stream — the gdb pump polls it via just_flasher_target(),
+ * and a flashing begin fails fast for the whole duration.
+ * lock_wait_ms bounds the wait while another operation is running.
+ * On any error the target is already released, just_flasher_abort() is not needed. */
+JustFlasherError just_flasher_begin(bool use_swd, bool halt, uint32_t lock_wait_ms);
 
-/* RTT stream ownership: scan, attach and resume the target for the cloud
- * stream. just_flasher_begin() fails fast for the whole duration — flashing
- * is not allowed while the stream holds the target. Returns NULL when the
- * target could not be taken. */
-target_s* just_flasher_stream_begin(uint32_t lock_wait_ms);
-void      just_flasher_stream_end(void);
-
-/* The attached target while the stream holds it, NULL otherwise; the gdb
- * pump thread polls it */
-target_s* just_flasher_stream_target(void);
+/* The attached target while the RTT stream session holds it, NULL otherwise;
+ * the gdb pump thread polls it */
+target_s* just_flasher_target(void);
 
 /* Erase length bytes at addr, length == 0 erases the whole main flash bank */
 JustFlasherError just_flasher_erase(uint32_t addr, size_t length);
@@ -53,7 +49,8 @@ JustFlasherError just_flasher_complete(void);
 /* Finish the operation: flush writes, reset and resume the target, release it */
 JustFlasherError just_flasher_end(void);
 
-/* Abort after a failure: detach from the target and release it, safe to call twice */
+/* Abort the held session — after a failure, or to end the RTT stream: detach
+ * from the target and release it, safe to call twice */
 void just_flasher_abort(void);
 
 /* Short human-readable error text, fits both HTTP responses and cloud job reports */

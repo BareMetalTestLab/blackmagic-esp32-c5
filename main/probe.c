@@ -52,7 +52,7 @@ static void probe_gdb_task(void* pvParameters)
         }
 
 #ifdef ENABLE_RTT
-        target_s* target = just_flasher_stream_target();
+        target_s* target = just_flasher_target();
         if (target)
         {
             platform_gpio_set_level(idle_pin, 1);

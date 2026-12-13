@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "just_flasher.h"
+#include "probe.h"
 #include "general.h"
 
 #define TAG "network-http-target"
@@ -25,10 +25,10 @@ static int find_pattern(const uint8_t* buffer, size_t buf_len, const char* patte
 }
 
 /* "Error: <flasher message>" for the HTTP response */
-static const char* flasher_web_error(JustFlasherError err)
+static const char* flasher_web_error(ProbeError err)
 {
     static char buffer[64];
-    snprintf(buffer, sizeof(buffer), "Error: %s", just_flasher_err_str(err));
+    snprintf(buffer, sizeof(buffer), "Error: %s", probe_target_err_str(err));
     return buffer;
 }
 
@@ -144,17 +144,17 @@ esp_err_t target_flash_upload_post_handler(httpd_req_t* req)
              data_start_offset);
 
     // Step 2: Take exclusive ownership of the target and prepare it
-    JustFlasherError err = just_flasher_begin(params.use_swd, true, FLASHER_LOCK_WAIT_MS);
-    if (err != JustFlasherOk)
+    ProbeError err = probe_target_begin(params.use_swd, true, FLASHER_LOCK_WAIT_MS);
+    if (err != ProbeOk)
     {
-        ESP_LOGE(TAG, "Failed to start flash operation: %s", just_flasher_err_str(err));
+        ESP_LOGE(TAG, "Failed to start flash operation: %s", probe_target_err_str(err));
         error_msg = flasher_web_error(err);
         goto cleanup_early;
     }
 
     // Step 3: Erase flash
-    err = just_flasher_erase(params.base_addr, firmware_size);
-    if (err != JustFlasherOk)
+    err = probe_target_erase(params.base_addr, firmware_size);
+    if (err != ProbeOk)
     {
         error_msg = flasher_web_error(err);
         goto cleanup;
@@ -206,10 +206,10 @@ esp_err_t target_flash_upload_post_handler(httpd_req_t* req)
 
         if (bytes_to_flash >= FLASH_CHUNK_SIZE || (total_written + bytes_to_flash >= target_bytes_to_write))
         {
-            if (just_flasher_write(params.base_addr + total_written, chunk_buffer, bytes_to_flash) != JustFlasherOk)
+            if (probe_target_write(params.base_addr + total_written, chunk_buffer, bytes_to_flash) != ProbeOk)
             {
                 ESP_LOGE(TAG, "Flash write failed at offset %zu", total_written);
-                error_msg = flasher_web_error(JustFlasherErrWrite);
+                error_msg = flasher_web_error(ProbeErrWrite);
                 goto cleanup;
             }
 
@@ -253,13 +253,13 @@ esp_err_t target_flash_upload_post_handler(httpd_req_t* req)
     ESP_LOGI(TAG, "Streaming write complete: %zu bytes written to target", total_written);
 
     // Step 5: Flush writes, reset the target and release it
-    just_flasher_end();
+    probe_target_end();
 
     success = true;
     ESP_LOGI(TAG, "Flash operation completed successfully!");
 
 cleanup:
-    just_flasher_abort();
+    probe_target_abort();
 cleanup_early:
     if (header_buffer)
         free(header_buffer);
@@ -288,17 +288,17 @@ esp_err_t target_flash_erase_post_handler(httpd_req_t* req)
     flash_params_t params = flash_params(req);
 
     // Step 1: Take exclusive ownership of the target and prepare it
-    JustFlasherError err = just_flasher_begin(params.use_swd, true, FLASHER_LOCK_WAIT_MS);
-    if (err != JustFlasherOk)
+    ProbeError err = probe_target_begin(params.use_swd, true, FLASHER_LOCK_WAIT_MS);
+    if (err != ProbeOk)
     {
-        ESP_LOGE(TAG, "Failed to start erase operation: %s", just_flasher_err_str(err));
+        ESP_LOGE(TAG, "Failed to start erase operation: %s", probe_target_err_str(err));
         error_msg = flasher_web_error(err);
         goto cleanup_early;
     }
 
     // Step 2: Erase flash, length 0 erases the whole main flash bank
-    err = just_flasher_erase(params.base_addr, params.length);
-    if (err != JustFlasherOk)
+    err = probe_target_erase(params.base_addr, params.length);
+    if (err != ProbeOk)
     {
         error_msg = flasher_web_error(err);
         goto cleanup;
@@ -307,12 +307,12 @@ esp_err_t target_flash_erase_post_handler(httpd_req_t* req)
     ESP_LOGI(TAG, "Flash erased successfully");
 
     // Step 3: Reset and resume the target, release it
-    just_flasher_end();
+    probe_target_end();
 
     success = true;
 
 cleanup:
-    just_flasher_abort();
+    probe_target_abort();
 cleanup_early:
     if (success)
     {
@@ -345,10 +345,10 @@ esp_err_t target_flash_read_post_handler(httpd_req_t* req)
     }
 
     // Step 1: Take exclusive ownership of the target and prepare it
-    JustFlasherError err = just_flasher_begin(params.use_swd, true, FLASHER_LOCK_WAIT_MS);
-    if (err != JustFlasherOk)
+    ProbeError err = probe_target_begin(params.use_swd, true, FLASHER_LOCK_WAIT_MS);
+    if (err != ProbeOk)
     {
-        ESP_LOGE(TAG, "Failed to start read operation: %s", just_flasher_err_str(err));
+        ESP_LOGE(TAG, "Failed to start read operation: %s", probe_target_err_str(err));
         error_msg = flasher_web_error(err);
         goto cleanup_early;
     }
@@ -356,7 +356,7 @@ esp_err_t target_flash_read_post_handler(httpd_req_t* req)
     // Step 2: Read length: explicit or the whole main flash bank
     size_t read_len = params.length;
     {
-        read_len = just_flasher_get_flash_size();
+        read_len = probe_target_flash_size();
     }
     ESP_LOGI(TAG, "Reading flash at 0x%08lX, size: %zu bytes", (unsigned long) params.base_addr, read_len);
     httpd_resp_set_type(req, "application/octet-stream");
@@ -370,10 +370,10 @@ esp_err_t target_flash_read_post_handler(httpd_req_t* req)
     for (size_t offset = 0; offset < read_len;)
     {
         size_t chunk = MIN(read_len - offset, FLASH_CHUNK_SIZE);
-        if (just_flasher_read(params.base_addr + offset, chunk_buffer, chunk) != JustFlasherOk)
+        if (probe_target_read(params.base_addr + offset, chunk_buffer, chunk) != ProbeOk)
         {
             ESP_LOGE(TAG, "Flash read failed at 0x%08lX", (unsigned long) (params.base_addr + offset));
-            error_msg = flasher_web_error(JustFlasherErrRead);
+            error_msg = flasher_web_error(ProbeErrRead);
             httpd_resp_send_chunk(req, NULL, 0);
             goto cleanup;
         }
@@ -393,12 +393,12 @@ esp_err_t target_flash_read_post_handler(httpd_req_t* req)
     ESP_LOGI(TAG, "Flash read successfully");
 
     // Step 4: Reset and resume the target, release it
-    just_flasher_end();
+    probe_target_end();
 
     success = true;
 
 cleanup:
-    just_flasher_abort();
+    probe_target_abort();
     free(chunk_buffer);
 cleanup_early:
     if (success)

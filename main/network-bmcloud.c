@@ -1,5 +1,5 @@
 #include "network-bmcloud.h"
-#include "just_flasher.h"
+#include "probe.h"
 #include "lp_uart.h"
 #include "network-bmcloud-ws.h"
 #include "freertos/idf_additions.h"
@@ -70,7 +70,7 @@ static bool verify_flash_digest(const uint8_t* sha256, size_t written, char* buf
     for (size_t off = 0; off < written && success;)
     {
         size_t chunk = written - off < buffer_size ? written - off : buffer_size;
-        if (just_flasher_read(FLASHER_DEFAULT_BASE_ADDR + off, buffer, chunk) == JustFlasherOk)
+        if (probe_target_read(FLASHER_DEFAULT_BASE_ADDR + off, buffer, chunk) == ProbeOk)
             psa_hash_update(&sha, (const uint8_t*) buffer, chunk);
         else
             success = false;
@@ -108,10 +108,10 @@ typedef struct
 /* Hash, write and account for one buffer of transferred firmware */
 static bool fw_sink_write(fw_sink_t* sink, const char* buffer, size_t len, const char** error)
 {
-    JustFlasherError ferr = just_flasher_write(FLASHER_DEFAULT_BASE_ADDR + sink->written, buffer, len);
-    if (ferr != JustFlasherOk)
+    ProbeError ferr = probe_target_write(FLASHER_DEFAULT_BASE_ADDR + sink->written, buffer, len);
+    if (ferr != ProbeOk)
     {
-        *error = just_flasher_err_str(ferr);
+        *error = probe_target_err_str(ferr);
         return false;
     }
     sink->written += len;
@@ -169,10 +169,10 @@ static bool flash_from_transfer(bmcloud_ws_t* ws, const BmChannelJobType* job, c
         return false;
     }
 
-    JustFlasherError ferr = just_flasher_begin(true, true, CLOUD_FLASHER_LOCK_WAIT_MS);
-    if (ferr != JustFlasherOk)
+    ProbeError ferr = probe_target_begin(true, true, CLOUD_FLASHER_LOCK_WAIT_MS);
+    if (ferr != ProbeOk)
     {
-        *error = just_flasher_err_str(ferr);
+        *error = probe_target_err_str(ferr);
         return false;
     }
 
@@ -192,11 +192,11 @@ static bool flash_from_transfer(bmcloud_ws_t* ws, const BmChannelJobType* job, c
 
     // erase before the first write: an erase after a write discards the
     // driver's unwritten tail, punching 1 KB holes in the image
-    ferr = just_flasher_erase(FLASHER_DEFAULT_BASE_ADDR, sink.total);
-    if (ferr != JustFlasherOk)
+    ferr = probe_target_erase(FLASHER_DEFAULT_BASE_ADDR, sink.total);
+    if (ferr != ProbeOk)
     {
-        *error = just_flasher_err_str(ferr);
-        just_flasher_abort();
+        *error = probe_target_err_str(ferr);
+        probe_target_abort();
         goto out;
     }
     bmcloud_ws_job_report(ws, job->job_id, BmChannelJobFlashing, NULL);  // keep the watchdog fresh
@@ -211,7 +211,7 @@ static bool flash_from_transfer(bmcloud_ws_t* ws, const BmChannelJobType* job, c
             break;
         if (!fw_sink_write(&sink, buffer, n, error))
         {
-            just_flasher_abort();
+            probe_target_abort();
             goto out;
         }
     }
@@ -219,7 +219,7 @@ static bool flash_from_transfer(bmcloud_ws_t* ws, const BmChannelJobType* job, c
     if (sink.written != sink.total || bmcloud_ws_fw_transfer_error(ws) != NULL)
     {
         *error = bmcloud_ws_fw_transfer_error(ws) != NULL ? bmcloud_ws_fw_transfer_error(ws) : "transfer stalled";
-        just_flasher_abort();
+        probe_target_abort();
         goto out;
     }
 
@@ -229,30 +229,30 @@ static bool flash_from_transfer(bmcloud_ws_t* ws, const BmChannelJobType* job, c
     if (!bmcloud_ws_fw_transfer_is_done(ws))
     {
         *error = "transfer end missing";
-        just_flasher_abort();
+        probe_target_abort();
         goto out;
     }
 
-    ferr = just_flasher_complete();
-    if (ferr != JustFlasherOk)
+    ferr = probe_target_complete();
+    if (ferr != ProbeOk)
     {
-        *error = just_flasher_err_str(ferr);
-        just_flasher_abort();
+        *error = probe_target_err_str(ferr);
+        probe_target_abort();
         goto out;
     }
 
     if (!verify_flash_digest(job->sha256, sink.written, buffer, sizeof(buffer)))
     {
         *error = "firmware digest mismatch";
-        just_flasher_abort();
+        probe_target_abort();
         goto out;
     }
 
     // Reset the target and release it
-    ferr = just_flasher_end();
-    if (ferr != JustFlasherOk)
+    ferr = probe_target_end();
+    if (ferr != ProbeOk)
     {
-        *error = just_flasher_err_str(ferr);
+        *error = probe_target_err_str(ferr);
         goto out;
     }
     ESP_LOGI(TAG, "Flashed %zu firmware bytes", sink.written);

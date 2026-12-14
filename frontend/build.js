@@ -13,10 +13,33 @@ if (!fs.existsSync(DIST_DIR)) {
 
 console.log('Building frontend...');
 
+// Cloud-free builds (ENABLE_BMCLOUD unset) drop the cloud fragments: every
+// fragment is wrapped in BMCLOUD:BEGIN/END markers, HTML comments in HTML and
+// line comments in JS
+const cloudEnabled = process.env.ENABLE_BMCLOUD === '1';
+
+function stripBmcloud(text, open, close) {
+    if (cloudEnabled) return text;
+    let out = '', idx = 0;
+    for (;;) {
+        const s = text.indexOf(open, idx);
+        if (s === -1) break;
+        const e = text.indexOf(close, s + open.length);
+        if (e === -1) throw new Error(`Unbalanced ${open} marker`);
+        out += text.slice(idx, s);
+        idx = e + close.length;
+    }
+    return out + text.slice(idx);
+}
+
 // Read source files
-const html = fs.readFileSync(path.join(SRC_DIR, 'index.html'), 'utf8');
+const html = stripBmcloud(
+    fs.readFileSync(path.join(SRC_DIR, 'index.html'), 'utf8'),
+    '<!-- BMCLOUD:BEGIN -->', '<!-- BMCLOUD:END -->');
 const css = fs.readFileSync(path.join(SRC_DIR, 'styles.css'), 'utf8');
-const js = fs.readFileSync(path.join(SRC_DIR, 'app.js'), 'utf8');
+const js = stripBmcloud(
+    fs.readFileSync(path.join(SRC_DIR, 'app.js'), 'utf8'),
+    '// BMCLOUD:BEGIN', '// BMCLOUD:END');
 
 // Inline CSS and JS into HTML
 let fullHtml = html;

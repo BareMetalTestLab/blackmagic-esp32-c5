@@ -336,6 +336,7 @@ esp_err_t settings_networks_delete_handler(httpd_req_t* req)
     }
 }
 
+#ifdef ENABLE_BMCLOUD
 esp_err_t settings_cloud_get_handler(httpd_req_t* req)
 {
     mstring_t* cloud_host  = mstring_alloc();
@@ -397,3 +398,4 @@ esp_err_t settings_cloud_post_handler(httpd_req_t* req)
     httpd_resp_no_content(req);
     return ESP_OK;
 }
+#endif // ENABLE_BMCLOUD

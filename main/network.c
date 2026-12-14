@@ -12,7 +12,9 @@
 #include <lwip/apps/netbiosns.h>
 #include <mdns.h>
 #include "nvs-config.h"
-#include "network-bmcloud.h"
+#ifdef ENABLE_BMCLOUD
+#    include "network-bmcloud.h"
+#endif
 
 #define TAG "network"
 
@@ -259,7 +261,9 @@ int network_start(void)
     }
     else
     {
+#ifdef ENABLE_BMCLOUD
         network_bmcloud_init();
+#endif
         ESP_LOGI(TAG, "Connected to WiFi as STA");
     }
     return 0;

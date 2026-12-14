@@ -18,8 +18,10 @@ esp_err_t target_flash_read_post_handler(httpd_req_t *req);
 esp_err_t settings_mdns_post_handler(httpd_req_t *req);
 esp_err_t settings_mdns_get_handler(httpd_req_t *req);
 
+#ifdef ENABLE_BMCLOUD
 esp_err_t settings_cloud_post_handler(httpd_req_t *req);
 esp_err_t settings_cloud_get_handler(httpd_req_t *req);
+#endif
 
 esp_err_t settings_pins_get_handler(httpd_req_t *req);
 esp_err_t settings_pins_post_handler(httpd_req_t *req);
@@ -72,6 +74,7 @@ static const httpd_uri_t settings_mdns_post_uri = {
     .method = HTTP_POST,
     .handler = settings_mdns_post_handler};
 
+#ifdef ENABLE_BMCLOUD
 static const httpd_uri_t settings_cloud_post_uri = {
     .uri = "/settings/cloud",
     .method = HTTP_POST,
@@ -81,6 +84,7 @@ static const httpd_uri_t settings_cloud_get_uri = {
     .uri = "/settings/cloud",
     .method = HTTP_GET,
     .handler = settings_cloud_get_handler};
+#endif
 
 static const httpd_uri_t settings_pins_get_uri = {
     .uri = "/settings/pins",
@@ -144,8 +148,10 @@ static httpd_handle_t start_webserver(void)
     httpd_register_uri_handler(server, &settings_networks_post_uri);
     httpd_register_uri_handler(server, &settings_networks_patch_uri);
     httpd_register_uri_handler(server, &settings_networks_delete_uri);
+#ifdef ENABLE_BMCLOUD
     httpd_register_uri_handler(server, &settings_cloud_get_uri);
     httpd_register_uri_handler(server, &settings_cloud_post_uri);
+#endif
     return server;
 }
 

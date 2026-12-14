@@ -429,8 +429,10 @@ tabButtons.forEach(button => {
 const settingsForm = document.getElementById('settingsForm');
 const saveSettingsBtn = document.getElementById('saveSettingsBtn');
 const settingsStatus = document.getElementById('settingsStatus');
+// BMCLOUD:BEGIN
 const saveCloudBtn = document.getElementById('saveCloudBtn');
 const cloudStatus = document.getElementById('cloudStatus');
+// BMCLOUD:END
 
 // Load current settings function
 async function loadSettingsMDNs() {
@@ -499,6 +501,7 @@ settingsForm.addEventListener('submit', async (e) => {
     }
 });
 
+// BMCLOUD:BEGIN
 async function loadCloud() {
     try {
         const response = await fetch('/settings/cloud');
@@ -511,6 +514,7 @@ async function loadCloud() {
         console.error('Error loading cloud settings:', error);
     }
 }
+// BMCLOUD:END
 
 // Auto-load settings when settings tab is opened
 tabButtons.forEach(button => {
@@ -522,9 +526,11 @@ tabButtons.forEach(button => {
         if (button.getAttribute('data-tab') === 'networks') {
             loadNetworks();
         }
+        // BMCLOUD:BEGIN
         if (button.getAttribute('data-tab') === 'cloud') {
             loadCloud();
         }
+        // BMCLOUD:END
     });
 });
 
@@ -607,6 +613,7 @@ document.getElementById('defaultPinsBtn').addEventListener('click', async () => 
 });
 
 // Save cloud settings
+// BMCLOUD:BEGIN
 document.getElementById('cloudForm').addEventListener('submit', async (e) => {
     e.preventDefault();
 
@@ -638,6 +645,7 @@ document.getElementById('cloudForm').addEventListener('submit', async (e) => {
         setTimeout(() => { cloudStatus.textContent = ''; cloudStatus.className = ''; }, 4000);
     }
 });
+// BMCLOUD:END
 
 /* ── Networks ── */
 

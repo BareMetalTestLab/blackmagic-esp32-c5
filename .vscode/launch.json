@@ -10,6 +10,39 @@
       "type": "espidf",
       "name": "Launch",
       "request": "launch"
+    },
+    {
+      "type": "cortex-debug",
+      "name": "Attach (builtin JTAG)",
+      "request": "attach",
+      "servertype": "openocd",
+      // RTT needs our openocd fork in third_party/openocd-esp32 (upstream
+      // registers the rtt commands for ARM targets only). One-time build:
+      //   brew install autoconf automake libtool texinfo pkg-config libusb
+      //   git submodule update --init third_party/openocd-esp32
+      //   cd third_party/openocd-esp32 && git submodule update --init jimtcl
+      //   ./bootstrap && ./configure --disable-doxygen-html \
+      //     --enable-remote-bitbang --enable-internal-jimtcl && make -j
+      "serverpath": "${workspaceFolder}/third_party/openocd-esp32/src/openocd",
+      "searchDir": [
+        "${workspaceFolder}/third_party/openocd-esp32/tcl"
+      ],
+      "configFiles": [
+        "board/esp32c5-builtin.cfg"
+      ],
+      "executable": "${workspaceFolder}/build/blackmagic-esp32c5.elf",
+      "gdbPath": "${config:idf.toolsPath}/tools/riscv32-esp-elf-gdb/17.1_20260402/riscv32-esp-elf-gdb/bin/riscv32-esp-elf-gdb",
+      "objdumpPath": "${config:idf.toolsPath}/tools/riscv32-esp-elf/esp-15.2.0_20251204/riscv32-esp-elf/bin/riscv32-esp-elf-objdump",
+      "rttConfig": {
+        "enabled": true,
+        "address": "auto",
+        "decoders": [
+          {
+            "port": 0,
+            "type": "console",
+          },
+        ]
+      },
     }
   ]
 }

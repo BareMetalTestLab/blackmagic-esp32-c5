@@ -129,7 +129,7 @@ $ telnet blackmagic.local 2347
 $ nc blackmagic.local 2347
 ```
 
-Use `-DENABLE_USB_GDB=1` and `-DENABLE_UART_SERIAL=1` for enable serial by USB serial. 
+Use `-DENABLE_USB_GDB=1` for enable serial by USB serial.
 It uses the *minor* port in `/dev`:
 - `cu.usbmodem1` - it's yours
 - `cu.usbmodem3`

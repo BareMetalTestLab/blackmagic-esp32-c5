@@ -35,12 +35,6 @@ void app_main(void)
 
     lp_uart_init();
 
-    // A transport per peripheral on each side, several may run at once:
-    //   gdb     over USB-Serial-JTAG (the console/logs stay on UART0) and TCP 2345,
-    //   rtt     over UART1 (TX=10, RX=9, an external USB-TTL) and TCP 2346,
-    //   lp_uart over the target line (TX=5, RX=4): TCP 2347 always, UART0
-    //           bridge under ENABLE_UART_SERIAL.
-
     platform_gpio_out_mode(md_pin);
     if (network_start() == 0)
     {

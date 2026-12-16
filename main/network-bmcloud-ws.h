@@ -59,6 +59,10 @@ void bmcloud_ws_fw_transfer_reset(bmcloud_ws_t* ws);
 /* Ack cumulative bytes taken from the transfer; paces the server window */
 void bmcloud_ws_fw_transfer_ack(bmcloud_ws_t* ws, uint32_t transfer_id, uint64_t received_bytes);
 
+/* Mirror console output to the self stream while it is open (fd 1/2 only,
+ * called from the _write_r wrap in console.c) */
+void bmcloud_ws_console_tap(const void* data, size_t len);
+
 /* Peripheral streams: the server opens them by peripheral name and several
  * may run in parallel. "rtt0" is the target console, "uart0" the target
  * serial line, "self" the device log (uplink-only). Downlink lands in the

@@ -107,14 +107,11 @@ struct bmcloud_ws_t
 
 static bmcloud_ws_t* s_log_ws = NULL;  // the single instance, set once at start; the console tap finds it here
 
-extern ssize_t __real__write_r(struct _reent* r, int fd, const void* data, size_t size);
-
-ssize_t __wrap__write_r(struct _reent* r, int fd, const void* data, size_t size)
+void bmcloud_ws_console_tap(const void* data, size_t size)
 {
     bmcloud_ws_t* ws = s_log_ws;
-    if (ws != NULL && (fd == STDOUT_FILENO || fd == STDERR_FILENO))
+    if (ws != NULL)
         bmcloud_ws_stream_feed(ws, WS_PER_SELF, (const uint8_t*) data, size);
-    return __real__write_r(r, fd, data, size);
 }
 
 static void self_stream_open(ws_peripheral_t* p, bmcloud_ws_t* ws, uint32_t stream_id)

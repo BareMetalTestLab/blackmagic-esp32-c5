@@ -1,21 +1,19 @@
 #include "uart0-lp_uart.h"
 
-#ifdef ENABLE_UART_SERIAL
+#include <string.h>
+#include <sys/param.h>
 
-#    include <string.h>
-#    include <sys/param.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
 
-#    include "freertos/FreeRTOS.h"
-#    include "freertos/queue.h"
-#    include "freertos/task.h"
+#include "esp_err.h"
+#include "esp_log.h"
+#include "driver/uart.h"
 
-#    include "esp_err.h"
-#    include "esp_log.h"
-#    include "driver/uart.h"
+#include "lp_uart.h"
 
-#    include "lp_uart.h"
-
-#    define TAG "uart0-lp_uart"
+#define TAG "uart0-lp_uart"
 
 typedef struct
 {
@@ -56,7 +54,7 @@ static void uart0_rx_task(void* pvParameters)
 {
     UsbSerial uart0 = {.connected = false};
 
-    // UART0 (console port): 115200 8N1, keep the default console pins
+    // 115200 8N1 on the default pins
     const uart_config_t uart0_config = {
         .baud_rate  = 115200,
         .data_bits  = UART_DATA_8_BITS,
@@ -108,11 +106,8 @@ static void uart0_rx_task(void* pvParameters)
         }
     }
 }
-#endif  // ENABLE_UART_SERIAL
 
 void uart0_lp_uart_init(void)
 {
-#ifdef ENABLE_UART_SERIAL
     xTaskCreate(uart0_rx_task, "uart0_rx_task", 4096, NULL, 5, NULL);
-#endif  // ENABLE_UART_SERIAL
 }

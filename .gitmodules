@@ -10,3 +10,10 @@
 [submodule "third_party/nanopb"]
 	path = third_party/nanopb
 	url = https://github.com/nanopb/nanopb.git
+[submodule "third_party/rtt"]
+	path = third_party/rtt
+	url = https://github.com/SEGGERMicro/RTT.git
+[submodule "third_party/openocd-esp32"]
+	path = third_party/openocd-esp32
+	url = https://github.com/BareMetalTestLab/openocd-esp32.git
+	branch = rtt-commands-for-esp-targets

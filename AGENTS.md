@@ -5,6 +5,11 @@ wireless debug adapter: gdb-over-Wi-Fi (RSP on port 2345), web flasher (port 80)
 RTT/serial tunnels (2346/2347), and an optional bmcloud websocket link for
 remote jobs, flashing and RTT/log streaming.
 
+The big picture — who talks to whom over which channels — the byte
+bridges and the cloud link overview live in
+[ARCHITECTURE.md](ARCHITECTURE.md). Read it before any task that touches
+transports, target ownership or the bmcloud channel.
+
 ## Layout
 
 - `main/` — application: `probe.c` (target ownership + gdb pump task),
@@ -40,7 +45,8 @@ targets only; one-time build steps in the launch.json comment.
 Fixed GPIOs: MD=7 (high = network failed), IDLE=8 (low while the gdb pump
 works). SWD/JTAG pins live in NVS and are set at runtime from the web UI.
 Feature flags in root `CMakeLists.txt`: `ENABLE_USB_GDB` (on), `ENABLE_RTT`
-(on). stdio is off (`CONFIG_ESP_CONSOLE_NONE`) — UART0 belongs to the bridge.
+(on). UART0 belongs to the bridge — stdio output goes to the wrap above,
+never to the pin.
 
 ## Build
 
@@ -72,6 +78,8 @@ travels as a build property, not Kconfig.
   with `ProbeErrBusy` while it is open.
 - rtt.c reports failures through `gdb_out()` only — invisible without a gdb
   console attached.
+- If a change alters behavior described in [ARCHITECTURE.md](ARCHITECTURE.md),
+  update the document in the same change. Docs are the contract, not decoration.
 
 ### Comments
 

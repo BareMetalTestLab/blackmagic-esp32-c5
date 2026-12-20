@@ -1,4 +1,5 @@
 #include "network-bmcloud-ws.h"
+#include <sdkconfig.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/idf_additions.h"
@@ -24,9 +25,20 @@
 
 /* --- Device websocket: presence, job push and firmware transfer channel --- */
 
-#define WS_BUFFER_SIZE      (1024)            // transport read granularity; frames reassemble regardless
-#define WS_RX_MAX           (8 * 1024 + 512)  // a whole TransferChunk frame plus envelope overhead
-#define WS_STREAM_SIZE      (8 * 1024 + 512)  // one chunk in flight; TCP backpressure holds the rest
+/* One server frame (TransferChunk, 8 KB payload + envelope) rides one TLS
+ * record. mbedtls must hold: TLS header 5 + crypto overhead (IV 16 + MAC 48
+ * worst case) + the record payload, so the frame space the config buys is
+ * CONFIG minus the overhead. All receive sizing derives from it. */
+#define WS_RX_FROM_SSL (CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN - 5 - 16 - 48)
+#define WS_RX_MAX      (WS_RX_FROM_SSL)
+
+/* The server sends 8 KB chunks in single frames (device_ws.rs CHUNK); the
+ * protobuf+WS envelope over the payload is at most 16 bytes */
+_Static_assert(WS_RX_MAX >= 8 * 1024 + 16,
+               "CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN too small for a bmcloud TransferChunk");
+
+#define WS_BUFFER_SIZE (1024)  // transport read granularity; frames reassemble regardless
+#define WS_STREAM_SIZE (WS_RX_MAX)  // one chunk in flight; TCP backpressure holds the rest
 #define WS_JOB_QUEUE_LEN    (4)               // the server replays pending jobs on reconnect
 #define WS_REPORT_QUEUE_LEN (8)               // at-least-once; drops are tolerable, silence is not
 #define WS_SEND_BLOCK_MS    (30 * 1000)       // stream write bound: the up-front image erase takes ~15 s

@@ -470,15 +470,12 @@ settingsForm.addEventListener('submit', async (e) => {
     saveSettingsBtn.disabled = true;
 
     try {
-        const params = new URLSearchParams();
-        if (mdnsName) params.append('mdns_name', mdnsName);
-
         const response = await fetch('/settings/mdns', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/x-www-form-urlencoded',
             },
-            body: params.toString()
+            body: mdnsName ? encodeForm({ mdns_name: mdnsName }) : ''
         });
 
         if (!response.ok) {
@@ -578,7 +575,7 @@ async function applyPins(pins, msg, btn) {
         const response = await fetch('/settings/pins', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams(pins).toString()
+            body: encodeForm(pins)
         });
 
         if (!response.ok) throw new Error(msg.failed);
@@ -622,15 +619,13 @@ document.getElementById('cloudForm').addEventListener('submit', async (e) => {
     saveCloudBtn.disabled = true;
 
     try {
-        const params = new URLSearchParams({
-            cloud_host: document.getElementById('cloudHost').value,
-            cloud_token: document.getElementById('cloudToken').value,
-        });
-
         const response = await fetch('/settings/cloud', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: params.toString()
+            body: encodeForm({
+                cloud_host: document.getElementById('cloudHost').value,
+                cloud_token: document.getElementById('cloudToken').value,
+            })
         });
 
         if (!response.ok) throw new Error('Failed to save cloud settings');
@@ -655,6 +650,12 @@ function escapeHtml(str) {
 
 function escapeAttr(str) {
     return str.replace(/\\/g, '\\\\').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/* Form body with real percent-encoding: spaces as %20, not '+' —
+ * the firmware decodes %XX and keeps '+' literal (a legal SSID char) */
+function encodeForm(obj) {
+    return Object.entries(obj).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
 }
 
 async function loadNetworks() {
@@ -725,14 +726,14 @@ async function updateNetwork(event, idx) {
     const pass = document.getElementById('edit-pass-' + idx).value;
     const auto = document.getElementById('edit-auto-' + idx).checked;
 
-    const params = new URLSearchParams({ idx: idx, ssid: ssid, auto_connect: auto ? '1' : '0' });
-    if (pass) params.append('pass', pass);
+    const fields = { idx: String(idx), ssid: ssid, auto_connect: auto ? '1' : '0' };
+    if (pass) fields.pass = pass;
 
     try {
         const resp = await fetch('/settings/networks', {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: params.toString()
+            body: encodeForm(fields)
         });
         if (!resp.ok) throw new Error('Failed to update');
         showNetworksStatus('✓ Network updated', 'success');
@@ -780,17 +781,11 @@ document.getElementById('addNetFormEl').addEventListener('submit', async (e) => 
         return;
     }
 
-    const params = new URLSearchParams({
-        ssid: ssid,
-        pass: pass,
-        auto_connect: auto ? '1' : '0'
-    });
-
     try {
         const resp = await fetch('/settings/networks', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: params.toString()
+            body: encodeForm({ ssid: ssid, pass: pass, auto_connect: auto ? '1' : '0' })
         });
         if (!resp.ok) throw new Error('Failed to add');
         showNetworksStatus('✓ Network added', 'success');

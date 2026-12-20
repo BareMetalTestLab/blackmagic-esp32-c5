@@ -16,8 +16,6 @@ idf_component_register(
 target_compile_definitions(${COMPONENT_LIB} PUBLIC
     SEGGER_RTT_MAX_NUM_UP_BUFFERS=1
     SEGGER_RTT_MAX_NUM_DOWN_BUFFERS=1
-    BUFFER_SIZE_UP=4096
-    BUFFER_SIZE_DOWN=64
 )
 
 target_include_directories(${COMPONENT_LIB} PUBLIC ${RTT_DIR}/RTT)

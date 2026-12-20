@@ -355,6 +355,7 @@ esp_err_t target_flash_read_post_handler(httpd_req_t* req)
 
     // Step 2: Read length: explicit or the whole main flash bank
     size_t read_len = params.length;
+    if (read_len == 0)
     {
         read_len = probe_target_flash_size();
     }

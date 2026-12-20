@@ -11,8 +11,10 @@ CONFIG_ESP_INT_WDT=n
 CONFIG_ESP_TASK_WDT_EN=n
 
 # Console Configuration
-# Console and logs on UART0 only; leaves the USB-Serial-JTAG peripheral free
-# for the GDB transport (see README, "GDB over USB")
+# Console device on UART0; stdio output is intercepted by the _write_r wrap
+# in main/console.c and goes to SEGGER RTT channel 0, leaving the
+# USB-Serial-JTAG peripheral free for the GDB transport (see README,
+# "GDB over USB")
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
@@ -39,6 +41,13 @@ CONFIG_ESP_WIFI_PASSWORD="mypassword"
 
 # Component Configuration
 # Note: WHOLE_ARCHIVE is set in components/esp32-platform/CMakeLists.txt
+
+# TLS: the largest server record in use is a bmcloud TransferChunk frame
+# (~8.2 KB with envelope) plus crypto overhead; the 16 KB default starves the
+# heap down to ~1 KB during the WSS handshake and kills the web UI.
+# main/network-bmcloud-ws.c derives its receive buffers from this value and
+# compile-time-checks that a whole chunk fits one record
+CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=8704
 
 # Websocket client: separate tx lock - sends must not contend with the receive
 # path, which holds client->lock for as long as the chunk handler parks on a

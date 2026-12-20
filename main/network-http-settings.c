@@ -8,6 +8,40 @@
 
 #define TAG "network-http-settings"
 
+static int hex_nibble(char c)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
+    return -1;
+}
+
+/* In-place %XX decode of one extracted form value. '+' stays literal: it is
+ * a legal SSID character, the web UI percent-encodes spaces instead */
+static void url_decode(char* s)
+{
+    char* w = s;
+    for (char* r = s; *r;)
+    {
+        if (r[0] == '%')
+        {
+            int hi = hex_nibble(r[1]);
+            int lo = hi >= 0 ? hex_nibble(r[2]) : -1;
+            if (lo >= 0)
+            {
+                *w++ = (char) ((hi << 4) | lo);
+                r += 3;
+                continue;
+            }
+        }
+        *w++ = *r++;
+    }
+    *w = '\0';
+}
+
 /* NVS settings GET handler */
 esp_err_t settings_mdns_get_handler(httpd_req_t* req)
 {
@@ -42,14 +76,15 @@ esp_err_t settings_mdns_post_handler(httpd_req_t* req)
     }
     content[ret] = '\0';
 
-    // Parse URL-encoded form data
-    char mdns_name_str[64] = {0};
+    // Parse URL-encoded form data; encoded value is up to 3x the raw name
+    char mdns_name_str[192] = {0};
 
     if (httpd_query_key_value(content, "mdns_name", mdns_name_str, sizeof(mdns_name_str)) != ESP_OK)
     {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Bad mDNS name");
         return ESP_FAIL;
     }
+    url_decode(mdns_name_str);
 
     mstring_t* mdns_name = mstring_alloc_set(mdns_name_str);
     nvs_config_set_mdns_name(mdns_name);
@@ -191,7 +226,7 @@ esp_err_t settings_networks_get_handler(httpd_req_t* req)
 /* POST /settings/networks  — body: ssid=...&pass=...&auto_connect=1 */
 esp_err_t settings_networks_post_handler(httpd_req_t* req)
 {
-    char   content[256];
+    char   content[512];
     size_t recv_size = MIN(req->content_len, sizeof(content) - 1);
     int    ret       = httpd_req_recv(req, content, recv_size);
     if (ret <= 0)
@@ -202,9 +237,10 @@ esp_err_t settings_networks_post_handler(httpd_req_t* req)
     }
     content[ret] = '\0';
 
-    char ssid_str[33] = {0};
-    char pass_str[65] = {0};
-    char auto_str[8]  = {0};
+    /* Encoded values are up to 3x the raw length: 32-byte SSID / 63-byte pass */
+    char ssid_str[128] = {0};
+    char pass_str[192] = {0};
+    char auto_str[8]   = {0};
 
     if (httpd_query_key_value(content, "ssid", ssid_str, sizeof(ssid_str)) != ESP_OK || ssid_str[0] == '\0')
     {
@@ -213,6 +249,8 @@ esp_err_t settings_networks_post_handler(httpd_req_t* req)
     }
     httpd_query_key_value(content, "pass", pass_str, sizeof(pass_str));
     httpd_query_key_value(content, "auto_connect", auto_str, sizeof(auto_str));
+    url_decode(ssid_str);
+    url_decode(pass_str);
 
     wifi_network_t net;
     strncpy(net.ssid, ssid_str, sizeof(net.ssid) - 1);
@@ -243,7 +281,7 @@ esp_err_t settings_networks_post_handler(httpd_req_t* req)
 /* PATCH /settings/networks  — body: idx=0&ssid=...&pass=...&auto_connect=1 */
 esp_err_t settings_networks_patch_handler(httpd_req_t* req)
 {
-    char   content[256];
+    char   content[512];
     size_t recv_size = MIN(req->content_len, sizeof(content) - 1);
     int    ret       = httpd_req_recv(req, content, recv_size);
     if (ret <= 0)
@@ -274,18 +312,21 @@ esp_err_t settings_networks_patch_handler(httpd_req_t* req)
     wifi_network_t net;
     nvs_config_get_network(idx, &net);
 
-    char ssid_str[33] = {0};
-    char pass_str[65] = {0};
-    char auto_str[8]  = {0};
+    /* Encoded values are up to 3x the raw length: 32-byte SSID / 63-byte pass */
+    char ssid_str[128] = {0};
+    char pass_str[192] = {0};
+    char auto_str[8]   = {0};
 
     if (httpd_query_key_value(content, "ssid", ssid_str, sizeof(ssid_str)) == ESP_OK && ssid_str[0] != '\0')
     {
+        url_decode(ssid_str);
         strncpy(net.ssid, ssid_str, sizeof(net.ssid) - 1);
         net.ssid[sizeof(net.ssid) - 1] = '\0';
     }
     /* Only update password when a non-empty value is supplied */
     if (httpd_query_key_value(content, "pass", pass_str, sizeof(pass_str)) == ESP_OK && pass_str[0] != '\0')
     {
+        url_decode(pass_str);
         strncpy(net.pass, pass_str, sizeof(net.pass) - 1);
         net.pass[sizeof(net.pass) - 1] = '\0';
     }
@@ -339,20 +380,17 @@ esp_err_t settings_networks_delete_handler(httpd_req_t* req)
 #ifdef ENABLE_BMCLOUD
 esp_err_t settings_cloud_get_handler(httpd_req_t* req)
 {
-    mstring_t* cloud_host  = mstring_alloc();
-    mstring_t* cloud_token = mstring_alloc();
+    mstring_t* cloud_host = mstring_alloc();
     nvs_config_get_cloud_host(cloud_host);
-    // nvs_config_get_cloud_token(cloud_token);
 
+    // the token is write-only: GET answers with an empty string
     char resp[192];
     snprintf(resp,
              sizeof(resp),
-             "{\"cloud_host\":\"%s\",\"cloud_token\":\"%s\"}",
-             mstring_get_cstr(cloud_host),
-             mstring_get_cstr(cloud_token));
+             "{\"cloud_host\":\"%s\",\"cloud_token\":\"\"}",
+             mstring_get_cstr(cloud_host));
 
     mstring_free(cloud_host);
-    mstring_free(cloud_token);
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, resp, HTTPD_RESP_USE_STRLEN);
@@ -376,9 +414,9 @@ esp_err_t settings_cloud_post_handler(httpd_req_t* req)
     }
     content[ret] = '\0';
 
-    // Parse URL-encoded form data
-    char cloud_host_str[64]  = {0};
-    char cloud_token_str[64] = {0};
+    // Parse URL-encoded form data; encoded values are up to 3x the raw ones
+    char cloud_host_str[192]  = {0};
+    char cloud_token_str[192] = {0};
 
     if ((httpd_query_key_value(content, "cloud_host", cloud_host_str, sizeof(cloud_host_str)) != ESP_OK) ||
         (httpd_query_key_value(content, "cloud_token", cloud_token_str, sizeof(cloud_token_str)) != ESP_OK))
@@ -386,6 +424,8 @@ esp_err_t settings_cloud_post_handler(httpd_req_t* req)
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, NULL);
         return ESP_FAIL;
     }
+    url_decode(cloud_host_str);
+    url_decode(cloud_token_str);
 
     mstring_t* cloud_host  = mstring_alloc_set(cloud_host_str);
     mstring_t* cloud_token = mstring_alloc_set(cloud_token_str);

@@ -171,5 +171,5 @@ void network_lp_uart_init(void)
     };
     lp_uart_subscribe(&lp_uart_cb);
 
-    xTaskCreate(network_serial_task, "network_serial_task", 4096, (void *)AF_INET, 5, NULL);
+    xTaskCreate(network_serial_task, "network_serial_task", 2048, (void *)AF_INET, 5, NULL);
 }

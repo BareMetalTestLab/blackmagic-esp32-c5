@@ -174,6 +174,6 @@ CLEAN_UP:
 void network_rtt_server_init(void)
 {
 #ifdef ENABLE_RTT
-    xTaskCreate(network_rtt_server_task, "rtt_server", 4096, (void*) AF_INET, 5, NULL);
+    xTaskCreate(network_rtt_server_task, "rtt_server", 2048, (void*) AF_INET, 5, NULL);
 #endif
 }

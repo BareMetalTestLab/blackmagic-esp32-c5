@@ -11,11 +11,10 @@ CONFIG_ESP_INT_WDT=n
 CONFIG_ESP_TASK_WDT_EN=n
 
 # Console Configuration
-# Console device on UART0; stdio output is intercepted by the _write_r wrap
-# in main/console.c and goes to SEGGER RTT channel 0, leaving the
-# USB-Serial-JTAG peripheral free for the GDB transport (see README,
-# "GDB over USB")
-CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+# No console device: stdio is wrapped to SEGGER RTT channel 0 in main/console.c,
+# UART0 is the LP UART mirror (TCP 2347) and USB-Serial-JTAG carries the GDB
+# transport only — no peripheral is free for a console
+CONFIG_ESP_CONSOLE_NONE=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
 # mDNS Configuration

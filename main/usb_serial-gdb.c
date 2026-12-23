@@ -116,6 +116,6 @@ static void usb_serial_gdb_server_task(void* pvParameters)
 void usb_serial_gdb_server_init(void)
 {
 #ifdef ENABLE_USB_GDB
-    xTaskCreate(usb_serial_gdb_server_task, "uart_gdb_server", 4096, NULL, 5, NULL);
+    xTaskCreate(usb_serial_gdb_server_task, "uart_gdb_server", 2048, NULL, 5, NULL);
 #endif
 }

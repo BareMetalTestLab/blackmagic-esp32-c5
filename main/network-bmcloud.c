@@ -373,6 +373,6 @@ void network_bmcloud_init(void)
     if (status != PSA_SUCCESS)
         ESP_LOGE(TAG, "psa_crypto_init failed: %ld", (long) status);
 
-    // 8 KB stack: the transfer drain path and the digests need headroom
-    xTaskCreate(network_bmcloud_task, "network_bmcloud_task", 8192, NULL, 5, NULL);
+    // 5 KB stack: the drain path keeps a 1 KB chunk buffer, PSA digests add on top
+    xTaskCreate(network_bmcloud_task, "network_bmcloud_task", 5120, NULL, 5, NULL);
 }

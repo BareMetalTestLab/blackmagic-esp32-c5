@@ -346,5 +346,5 @@ void probe_init(void)
     platform_init();
     platform_gpio_out_mode(idle_pin);
 
-    xTaskCreate(probe_gdb_task, "gdb_thread", 4096, NULL, 5, NULL);
+    xTaskCreate(probe_gdb_task, "gdb_thread", 2048, NULL, 5, NULL);
 }

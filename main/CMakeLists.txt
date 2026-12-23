@@ -29,12 +29,14 @@ idf_component_register(SRCS
     "uart0-lp_uart.c"
     "nvs.c"
     "nvs-config.c"
-    PRIV_REQUIRES esp_wifi esp_https_server esp_http_client espressif__cjson mbedtls nvs_flash esp_driver_uart esp_driver_gpio esp_driver_usb_serial_jtag esp_app_format segger-rtt ${bmcloud_reqs}
+    PRIV_REQUIRES esp_wifi esp_https_server esp_http_client espressif__cjson mbedtls nvs_flash esp_system esp_driver_uart esp_driver_gpio esp_driver_usb_serial_jtag esp_app_format segger-rtt ${bmcloud_reqs}
     INCLUDE_DIRS "." "${CMAKE_SOURCE_DIR}/frontend/dist")
 
 # Route every stdio write (plain printf incl.) through __wrap__write_r in
 # console.c: the console goes to the SEGGER RTT channel 0
 idf_build_set_property(LINK_OPTIONS "-Wl,--wrap=_write_r" APPEND)
+# The CLI polls a non-blocking stdin over the RTT down buffer (rhs pattern)
+idf_build_set_property(LINK_OPTIONS "-Wl,--wrap=_read_r" APPEND)
 
 # Generate frontend header file
 set(GENERATED_HEADER "${FRONTEND_DIR}/dist/network-http-page.h")

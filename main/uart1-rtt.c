@@ -140,6 +140,6 @@ static void uart1_rtt_task(void* pvParameters)
 void uart1_rtt_init(void)
 {
 #ifdef ENABLE_RTT
-    xTaskCreate(uart1_rtt_task, "uart_rtt_task", 4096, NULL, 5, NULL);
+    xTaskCreate(uart1_rtt_task, "uart_rtt_task", 2048, NULL, 5, NULL);
 #endif
 }

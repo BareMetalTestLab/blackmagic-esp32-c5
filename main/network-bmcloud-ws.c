@@ -677,7 +677,7 @@ bmcloud_ws_t* bmcloud_ws_start(void)
     ws->host  = mstring_alloc();
     ws->token = mstring_alloc();
 
-    xTaskCreate(bmcloud_ws_sender_task, "bmcloud_ws", 8192, ws, 5, NULL);  // the stream branch keeps two 1 KB buffers
+    xTaskCreate(bmcloud_ws_sender_task, "bmcloud_ws", 6144, ws, 5, NULL);  // the stream branch keeps two 1 KB buffers on top of frames
 
     return ws;
 }

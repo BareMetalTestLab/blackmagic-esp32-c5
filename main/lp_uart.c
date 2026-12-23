@@ -122,7 +122,7 @@ void lp_uart_init(void)
 
     write_lock = xSemaphoreCreateMutexStatic(&write_lock_mem);
 
-    xTaskCreate(lp_uart_rx_task, "lp_uart_rx_task", 4096, NULL, 5, NULL);
+    xTaskCreate(lp_uart_rx_task, "lp_uart_rx_task", 1024, NULL, 5, NULL);
 }
 
 int lp_uart_write(const void* src, size_t size)

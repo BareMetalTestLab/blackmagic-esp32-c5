@@ -2,6 +2,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "console.h"
 #include "network.h"
 #include "network-gdb.h"
 #include "network-http.h"
@@ -27,6 +28,7 @@ const uint32_t md_pin = GPIO_MD_PIN;
 void app_main(void)
 {
     nvs_init();
+    console_cli_start();
     // Load pin configuration from NVS and apply to platform
     nvs_config_get_pins(&g_pin_tms_swdio, &g_pin_tck_swclk, &g_pin_tdi, &g_pin_tdo_swo, &g_pin_trst);
 

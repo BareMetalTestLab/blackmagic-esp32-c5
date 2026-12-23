@@ -109,5 +109,5 @@ static void uart0_rx_task(void* pvParameters)
 
 void uart0_lp_uart_init(void)
 {
-    xTaskCreate(uart0_rx_task, "uart0_rx_task", 4096, NULL, 5, NULL);
+    xTaskCreate(uart0_rx_task, "uart0_rx_task", 2048, NULL, 5, NULL);
 }

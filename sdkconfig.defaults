@@ -5,6 +5,11 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_PARTITION_TABLE_FILENAME="partitions_singleapp_large.csv"
 CONFIG_PARTITION_TABLE_OFFSET=0x8000
 
+# C Library
+# blackmagic maps printf to the int-only newlib family (stdio_newlib.h);
+# picolibc — the IDF v6.1 default — has no sniprintf/siprintf
+CONFIG_LIBC_NEWLIB=y
+
 # Watchdog Timer Configuration
 # Disable interrupt and task watchdog timers for debugging
 CONFIG_ESP_INT_WDT=n
@@ -30,7 +35,7 @@ CONFIG_MDNS_TASK_CREATE_FROM_INTERNAL=y
 CONFIG_MDNS_MEMORY_ALLOC_INTERNAL=y
 CONFIG_MDNS_SERVICE_ADD_TIMEOUT_MS=2000
 CONFIG_MDNS_TIMER_PERIOD_MS=100
-CONFIG_MDNS_ENABLE_CONSOLE_CLI=y
+CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
 CONFIG_MDNS_MULTIPLE_INSTANCE=y
 CONFIG_MDNS_PREDEF_NETIF_STA=y
 

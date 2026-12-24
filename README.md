@@ -24,6 +24,8 @@ idf.py flash monitor
 
 `sdkconfig.defaults` is applied automatically on the first build (`sdkconfig` itself is generated and gitignored); delete it to re-apply edited defaults. The frontend build (`npm install` + bundle) is handled by CMake — no manual steps.
 
+The partition layout is a custom A/B pair of app slots (`partitions-8mb.csv`, two 4032 KB slots) — the base for the cloud self-update; the firmware is expected to outgrow the two ~2 MB slots a 4 MB module can hold, so an 8 MB module is required. A board still carrying the old single-app layout needs a one-time `idf.py erase-flash` before the first flash with the new table.
+
 ### Building for a different chip
 
 ```bash

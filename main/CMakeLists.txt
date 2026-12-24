@@ -29,7 +29,7 @@ idf_component_register(SRCS
     "uart0-lp_uart.c"
     "nvs.c"
     "nvs-config.c"
-    PRIV_REQUIRES esp_wifi esp_https_server esp_http_client espressif__cjson mbedtls nvs_flash esp_system esp_driver_uart esp_driver_gpio esp_driver_usb_serial_jtag esp_app_format segger-rtt ${bmcloud_reqs}
+    PRIV_REQUIRES esp_wifi esp_https_server esp_http_client espressif__cjson mbedtls nvs_flash esp_system esp_timer app_update esp_driver_uart esp_driver_gpio esp_driver_usb_serial_jtag esp_app_format segger-rtt ${bmcloud_reqs}
     INCLUDE_DIRS "." "${CMAKE_SOURCE_DIR}/frontend/dist")
 
 # Route every stdio write (plain printf incl.) through __wrap__write_r in

@@ -1,9 +1,22 @@
 # Partition Table Configuration
-# Use large single app partition (3MB) to fit Black Magic Probe with all targets
-CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
-CONFIG_PARTITION_TABLE_FILENAME="partitions_singleapp_large.csv"
+# Custom A/B layout for the cloud self-update path: two app slots, otadata
+# picks the boot one. The image is expected to outgrow the two ~2 MB slots a
+# 4 MB module can hold, so the table targets an 8 MB module
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-8mb.csv"
 CONFIG_PARTITION_TABLE_OFFSET=0x8000
+
+# Must match the flash the partition table is laid out for
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+
+# Self-update safety: an OTA'd image boots as PENDING_VERIFY and is confirmed
+# by the idle hook in main.c after 15 min of uptime (no cloud dependency);
+# any reboot earlier than that rolls back to the previous slot
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_FREERTOS_USE_IDLE_HOOK=y
+# The hook writes the confirm into flash; the esp_flash call chain needs more
+# than the 1536-byte idle default
+CONFIG_FREERTOS_IDLE_TASK_STACKSIZE=2560
 
 # C Library
 # blackmagic maps printf to the int-only newlib family (stdio_newlib.h);
@@ -11,9 +24,15 @@ CONFIG_PARTITION_TABLE_OFFSET=0x8000
 CONFIG_LIBC_NEWLIB=y
 
 # Watchdog Timer Configuration
-# Disable interrupt and task watchdog timers for debugging
+# Task WDT leash on idle starvation, sized above the longest legitimate busy
+# stretch: the cloud job verify readback walks a multi-MB DUT image over
+# bit-banged SWD without yielding (~150 us/word worst case, 2 MB ≈ 2 min,
+# 5 min leaves margin for slow swd_delay settings). gdb flash yields between
+# packets, the web flasher per chunk, RTT polls on a delay. INT WDT stays
+# off: its ~300 ms default is tighter than a bit-bang burst guarantees
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=300
 CONFIG_ESP_INT_WDT=n
-CONFIG_ESP_TASK_WDT_EN=n
 
 # Console Configuration
 # No console device: stdio is wrapped to SEGGER RTT channel 0 in main/console.c,

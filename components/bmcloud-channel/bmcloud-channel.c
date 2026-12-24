@@ -205,6 +205,7 @@ bool bmchannel_decode(const uint8_t* buf, size_t len, BmChannelServerMsgType* ou
         out->as.job.job_id      = bm.msg.job.job_id;
         out->as.job.firmware_id = bm.msg.job.firmware.firmware_id;
         out->as.job.size        = bm.msg.job.firmware.size;
+        out->as.job.self_update = bm.msg.job.self_update;
         memcpy(out->as.job.sha256, bm.msg.job.firmware.sha256.bytes, sizeof(out->as.job.sha256));
         break;
 

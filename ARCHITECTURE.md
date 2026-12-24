@@ -155,7 +155,7 @@ flowchart LR
     dut["Target — the DUT"]
 
     subgraph probe["The probe — one outbound WSS: /device/ws, Bearer device token"]
-        loop["job loop<br/>(network-bmcloud.c)<br/>pop job → flash → report"]
+        loop["job loop<br/>(network-bmcloud.c)<br/>pop job → flash DUT or<br/>self-update → report"]
         per["peripheral streams<br/>(network-bmcloud-ws.c)<br/>self · rtt0 · uart0"]
     end
 
@@ -187,6 +187,15 @@ How it runs:
   Delivery is at-least-once: the server replays pending jobs on
   reconnect, the probe dedupes by `job_id` and re-reports the old
   outcome.
+- **Self-update.** A job flagged `self_update` never touches the DUT: its
+  firmware streams into the stand's own spare OTA slot, sha256 verified
+  on the way in, then `DONE` is reported and the stand reboots into the
+  new image. A/B slots with rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`):
+  the new image confirms itself via the idle hook after 15 min of
+  uptime, any earlier reboot returns to the previous slot. The flash →
+  reboot → replay loop is broken server-side: the device announces its
+  running version in `Capabilities` on every connect, so a device that
+  already runs the pushed release is not re-pushed.
 - **Streams.** `rtt0` attaches the running target and rides the RTT bus —
   a long-lived session: flashing is blocked while it is open, and it is
   refused while a gdb session holds the target. `uart0` rides the target

@@ -49,6 +49,7 @@ typedef struct
     uint64_t firmware_id;
     uint64_t size;       // bytes
     uint8_t  sha256[32]; // digest of the image, verified against the flash content
+    bool     self_update; // flash the stand itself, not the DUT
 } BmChannelJobType;
 
 /* Decoded TransferBegin / TransferEnd */

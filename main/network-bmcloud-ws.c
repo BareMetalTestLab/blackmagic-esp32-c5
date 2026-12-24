@@ -401,10 +401,11 @@ static void ws_handle_frame(bmcloud_ws_t* ws, esp_websocket_event_data_t* data)
     {
     case BmChannelServerJob:
         ESP_LOGI(TAG,
-                 "Job %llu pushed: firmware %llu, %llu bytes",
+                 "Job %llu pushed: firmware %llu, %llu bytes%s",
                  (unsigned long long) msg.as.job.job_id,
                  (unsigned long long) msg.as.job.firmware_id,
-                 (unsigned long long) msg.as.job.size);
+                 (unsigned long long) msg.as.job.size,
+                 msg.as.job.self_update ? " (self-update)" : "");
         if (xQueueSend(ws->jobs, &msg.as.job, 0) != pdTRUE)
             ESP_LOGW(TAG, "Job queue full, the push is replayed on reconnect");
         break;
@@ -743,6 +744,22 @@ void bmcloud_ws_job_report(bmcloud_ws_t* ws, uint64_t job_id, BmChannelJobStatus
         xEventGroupSetBits(ws->events, WS_EVT_REPORT);
     else
         ESP_LOGW(TAG, "Report queue full, a report was dropped");
+}
+
+bool bmcloud_ws_reports_flush(bmcloud_ws_t* ws, uint32_t timeout_ms)
+{
+    assert(ws);
+    if (ws->reports == NULL)
+        return true;
+
+    TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
+    while (uxQueueMessagesWaiting(ws->reports) > 0)
+    {
+        if ((int32_t) (deadline - xTaskGetTickCount()) <= 0)
+            return false;
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    return true;
 }
 
 bool bmcloud_ws_fw_transfer_wait_begin(bmcloud_ws_t* ws, uint32_t timeout_ms, BmChannelTransferInfoType* info)

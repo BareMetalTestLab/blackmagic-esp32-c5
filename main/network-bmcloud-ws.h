@@ -34,6 +34,12 @@ bool bmcloud_ws_job_pop(bmcloud_ws_t* ws, BmChannelJobType* job, uint32_t timeou
  * delivered, so a dropped connection does not lose the outcome */
 void bmcloud_ws_job_report(bmcloud_ws_t* ws, uint64_t job_id, BmChannelJobStatusType status, const char* error);
 
+/* Wait until every queued report has been handed to the socket; false when
+ * the timeout came first (a dead connection leaves the report queued). The
+ * last frame still rides the TCP/TLS buffers: this bounds the odds, it
+ * cannot prove delivery. */
+bool bmcloud_ws_reports_flush(bmcloud_ws_t* ws, uint32_t timeout_ms);
+
 /* Wait for the next TransferBegin since the previous successful wait;
  * false on timeout or a failed receiver */
 bool bmcloud_ws_fw_transfer_wait_begin(bmcloud_ws_t* ws, uint32_t timeout_ms, BmChannelTransferInfoType* info);

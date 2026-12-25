@@ -191,8 +191,9 @@ How it runs:
   firmware streams into the stand's own spare OTA slot, sha256 verified
   on the way in, then `DONE` is reported and the stand reboots into the
   new image. A/B slots with rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`):
-  the new image confirms itself via the idle hook after 15 min of
-  uptime, any earlier reboot returns to the previous slot. The flash →
+  the new image confirms itself at the end of init in `main.c` — until a
+  real self-check exists, booting through every subsystem is the health
+  bar; a crash earlier reboots and rolls back to the previous slot. The flash →
   reboot → replay loop is broken server-side: the device announces its
   running version in `Capabilities` on every connect, so a device that
   already runs the pushed release is not re-pushed.

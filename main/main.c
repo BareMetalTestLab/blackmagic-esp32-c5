@@ -26,24 +26,6 @@
 
 const uint32_t md_pin = GPIO_MD_PIN;
 
-// A pending-verify self-update image is confirmed by uptime alone: a fresh
-// device has no cloud token and a cloud-free build has no cloud. The check
-// rides the idle hook: the system must be healthy enough to go idle to earn
-// its confirmation, and a reboot earlier than this rolls back to the
-// previous slot
-#define OTA_CONFIRM_UPTIME_MS (15 * 60 * 1000)
-
-void vApplicationIdleHook(void)
-{
-    static bool checked;
-
-    if (checked || platform_time_ms() < OTA_CONFIRM_UPTIME_MS)
-        return;
-    checked = true;
-    // no-op unless the running image is pending-verify
-    esp_ota_mark_app_valid_cancel_rollback();
-}
-
 void app_main(void)
 {
     nvs_init();
@@ -73,4 +55,9 @@ void app_main(void)
     usb_serial_gdb_server_init();
     uart1_rtt_init();
     uart0_lp_uart_init();
+
+    // A pending-verify self-update that got this far has booted through every
+    // subsystem: good enough to confirm until a real self-check exists —
+    // anything crashing earlier reboots and rolls back
+    esp_ota_mark_app_valid_cancel_rollback();
 }

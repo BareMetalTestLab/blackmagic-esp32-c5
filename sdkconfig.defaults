@@ -10,13 +10,10 @@ CONFIG_PARTITION_TABLE_OFFSET=0x8000
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 
 # Self-update safety: an OTA'd image boots as PENDING_VERIFY and is confirmed
-# by the idle hook in main.c after 15 min of uptime (no cloud dependency);
-# any reboot earlier than that rolls back to the previous slot
+# at the end of init in main.c — until a real self-check exists, booting
+# through every subsystem is the health bar; a crash before that reboots and
+# rolls back to the previous slot
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
-CONFIG_FREERTOS_USE_IDLE_HOOK=y
-# The hook writes the confirm into flash; the esp_flash call chain needs more
-# than the 1536-byte idle default
-CONFIG_FREERTOS_IDLE_TASK_STACKSIZE=2560
 
 # C Library
 # blackmagic maps printf to the int-only newlib family (stdio_newlib.h);

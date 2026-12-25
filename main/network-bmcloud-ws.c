@@ -755,6 +755,9 @@ bool bmcloud_ws_reports_flush(bmcloud_ws_t* ws, uint32_t timeout_ms)
     TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
     while (uxQueueMessagesWaiting(ws->reports) > 0)
     {
+        // a dead socket cannot drain the queue; the reconnect re-arms the sender
+        if (ws->handle == NULL || !esp_websocket_client_is_connected(ws->handle))
+            return false;
         if ((int32_t) (deadline - xTaskGetTickCount()) <= 0)
             return false;
         vTaskDelay(pdMS_TO_TICKS(100));

@@ -5,8 +5,7 @@
 extern uint32_t swd_delay_cnt;
 
 void platform_init(void);
-
-uint32_t platform_time_ms(void);
+void platform_delay(uint32_t ms);
 
 void platform_swdio_mode_float(void);
 void platform_swdio_mode_drive(void);

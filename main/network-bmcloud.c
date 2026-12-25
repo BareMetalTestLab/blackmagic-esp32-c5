@@ -466,6 +466,8 @@ static bool run_selfupdate(bmcloud_ws_t* ws, const BmChannelJobType* job)
     {
         // let the DONE report leave the queue before the reboot kills the socket
         bmcloud_ws_reports_flush(ws, FW_REPORT_FLUSH_MS);
+        // 500 ms is enough to send last message (ESP cannot controle success sending)
+        platform_delay(500);
         esp_restart();
     }
     return ok;

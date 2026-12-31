@@ -14,6 +14,8 @@ idf_component_register(SRCS
     "network-http-system.c"
     "network-http-settings.c"
     "network-http-target.c"
+    "network-http-ota.c"
+    "selfupdate.c"
     ${bmcloud_srcs}
     "console.c"
     "lp_uart.c"

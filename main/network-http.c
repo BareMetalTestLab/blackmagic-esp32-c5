@@ -11,6 +11,8 @@
 
 esp_err_t reboot_post_handler(httpd_req_t *req);
 
+esp_err_t ota_upload_post_handler(httpd_req_t *req);
+
 esp_err_t target_flash_upload_post_handler(httpd_req_t *req);
 esp_err_t target_flash_erase_post_handler(httpd_req_t *req);
 esp_err_t target_flash_read_post_handler(httpd_req_t *req);
@@ -48,6 +50,11 @@ static const httpd_uri_t reboot_uri = {
     .uri = "/reboot",
     .method = HTTP_POST,
     .handler = reboot_post_handler};
+
+static const httpd_uri_t ota_upload_post_uri = {
+    .uri = "/ota",
+    .method = HTTP_POST,
+    .handler = ota_upload_post_handler};
 
 static const httpd_uri_t target_flash_upload_post_uri = {
     .uri = "/target/flash/upload",
@@ -137,6 +144,7 @@ static httpd_handle_t start_webserver(void)
     ESP_LOGI(TAG, "Registering URI handlers");
     httpd_register_uri_handler(server, &root);
     httpd_register_uri_handler(server, &reboot_uri);
+    httpd_register_uri_handler(server, &ota_upload_post_uri);
     httpd_register_uri_handler(server, &target_flash_upload_post_uri);
     httpd_register_uri_handler(server, &target_flash_read_post_uri);
     httpd_register_uri_handler(server, &target_flash_erase_post_uri);

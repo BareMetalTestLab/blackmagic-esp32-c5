@@ -407,6 +407,108 @@ readFlashBtn.addEventListener('click', async () => {
     }
 });
 
+/* ── Stand self-update: stream the image to /ota, wait out the reboot ── */
+const otaDropZone = document.getElementById('otaDropZone');
+const otaFileInput = document.getElementById('otaFileInput');
+const otaFileInfo = document.getElementById('otaFileInfo');
+const otaUploadBtn = document.getElementById('otaUploadBtn');
+
+otaDropZone.addEventListener('click', () => {
+    otaFileInput.click();
+});
+
+otaFileInput.addEventListener('change', (e) => {
+    if (e.target.files.length > 0)
+        otaHandleFile(e.target.files[0]);
+});
+
+otaDropZone.addEventListener('drop', (e) => {
+    if (e.dataTransfer.files.length > 0) {
+        otaFileInput.files = e.dataTransfer.files;
+        otaHandleFile(e.dataTransfer.files[0]);
+    }
+}, false);
+
+function otaHandleFile(file) {
+    if (!file.name.toLowerCase().endsWith('.bin')) {
+        otaFileInfo.textContent = '❌ Invalid file type. Please select a .bin image.';
+        otaFileInfo.style.display = 'block';
+        otaFileInfo.style.backgroundColor = '#ffe6e6';
+        otaFileInfo.style.color = '#cc0000';
+        otaUploadBtn.disabled = true;
+        return;
+    }
+
+    otaFileInfo.textContent = `✓ Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+    otaFileInfo.style.display = 'block';
+    otaFileInfo.style.backgroundColor = '#e6f7e6';
+    otaFileInfo.style.color = '#2d5016';
+    otaUploadBtn.disabled = false;
+}
+
+otaUploadBtn.addEventListener('click', () => {
+    const file = otaFileInput.files[0];
+    if (!file) return;
+    if (!confirm('This updates the PROBE itself and reboots it. The DUT is not touched. Continue?')) return;
+
+    const status = document.getElementById('otaStatus');
+    const progressContainer = document.getElementById('otaProgressContainer');
+    const progressBar = document.getElementById('otaProgressBar');
+
+    otaUploadBtn.disabled = true;
+    progressContainer.style.display = 'block';
+    progressBar.style.width = '0%';
+    status.textContent = 'Uploading ' + file.name + ' (' + (file.size / 1024).toFixed(1) + ' KB)...';
+    status.className = 'info';
+
+    const xhr = new XMLHttpRequest();
+
+    xhr.upload.addEventListener('progress', (e) => {
+        if (e.lengthComputable) {
+            const percent = (e.loaded / e.total) * 100;
+            progressBar.style.width = percent + '%';
+            status.textContent = 'Updating the probe... ' + percent.toFixed(0) + '%';
+        }
+    });
+
+    xhr.addEventListener('load', () => {
+        if (xhr.status === 200) {
+            status.textContent = '✓ ' + xhr.responseText + ' — waiting for it to come back...';
+            status.className = 'success';
+            progressBar.style.width = '100%';
+            waitForProbe();
+        } else {
+            status.textContent = '✗ Error: ' + xhr.responseText;
+            status.className = 'error';
+            otaUploadBtn.disabled = false;
+        }
+    });
+
+    xhr.addEventListener('error', () => {
+        status.textContent = '✗ Upload failed: Network error';
+        status.className = 'error';
+        otaUploadBtn.disabled = false;
+    });
+
+    xhr.open('POST', '/ota');
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.send(file);
+});
+
+// The probe reboots after a staged update: poll until it answers again
+function waitForProbe() {
+    setTimeout(async () => {
+        try {
+            const r = await fetch('/settings/mdns');
+            if (r.ok) {
+                window.location.reload();
+                return;
+            }
+        } catch (e) { /* still rebooting */ }
+        waitForProbe();
+    }, 2000);
+}
+
 // Tab switching functionality
 const tabButtons = document.querySelectorAll('.tab-button');
 const tabContents = document.querySelectorAll('.tab-content');

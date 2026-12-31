@@ -2,11 +2,11 @@
 #include "probe.h"
 #include "lp_uart.h"
 #include "network-bmcloud-ws.h"
+#include "selfupdate.h"
 #include "freertos/idf_additions.h"
 #include "m-string.h"
 #include "nvs-config.h"
 #include <psa/crypto.h>
-#include <esp_ota_ops.h>
 #include <esp_system.h>
 #include <stdint.h>
 #include <string.h>
@@ -107,7 +107,7 @@ typedef struct
     size_t        written;
     size_t        acked;
     int           last_progress;
-    esp_ota_handle_t     ota;   // 0 = the DUT flasher
+    selfupdate_t*        su;    // non-NULL: the stand's own OTA slot, not the DUT
     bool                 hash;  // mirror the stream into sha
     psa_hash_operation_t sha;
 } fw_sink_t;
@@ -115,13 +115,10 @@ typedef struct
 /* Hash, write and account for one buffer of transferred firmware */
 static bool fw_sink_write(fw_sink_t* sink, const char* buffer, size_t len, const char** error)
 {
-    if (sink->ota != 0)
+    if (sink->su != NULL)
     {
-        if (esp_ota_write(sink->ota, buffer, len) != ESP_OK)
-        {
-            *error = "ota write failed";
+        if (!selfupdate_write(sink->su, buffer, len, error))
             return false;
-        }
         if (sink->hash && psa_hash_update(&sink->sha, (const uint8_t*) buffer, len) != PSA_SUCCESS)
         {
             *error = "digest failed";
@@ -299,18 +296,11 @@ out:
 }
 
 /* Self-update: stage the transfer into the stand's own inactive OTA slot. The
- * image boots on the next restart; the idle hook confirms it after 15 min of
- * uptime, any earlier reboot rolls back to this slot. */
+ * image boots on the next restart and is confirmed at the end of init; a boot
+ * that never finishes rolls back to this slot. */
 static bool selfupdate_from_transfer(bmcloud_ws_t* ws, const BmChannelJobType* job, const char** error)
 {
     *error = "firmware transfer failed";
-
-    const esp_partition_t* part = esp_ota_get_next_update_partition(NULL);
-    if (part == NULL)
-    {
-        *error = "no spare OTA slot";
-        return false;
-    }
 
     BmChannelTransferInfoType info;
     if (!bmcloud_ws_fw_transfer_wait_begin(ws, FW_BEGIN_TIMEOUT_MS, &info))
@@ -329,18 +319,11 @@ static bool selfupdate_from_transfer(bmcloud_ws_t* ws, const BmChannelJobType* j
         *error = "transfer size mismatch";
         return false;
     }
-    if (info.total_size == 0 || info.total_size > part->size)
-    {
-        *error = "bad firmware size";
-        return false;
-    }
 
-    esp_ota_handle_t ota = 0;
-    if (esp_ota_begin(part, OTA_SIZE_UNKNOWN, &ota) != ESP_OK)
-    {
-        *error = "ota begin failed";
+    // claims the spare slot; refuses while a web update runs
+    selfupdate_t* su = selfupdate_begin((size_t) info.total_size, error);
+    if (su == NULL)
         return false;
-    }
 
     fw_sink_t sink = {
         .ws            = ws,
@@ -348,7 +331,7 @@ static bool selfupdate_from_transfer(bmcloud_ws_t* ws, const BmChannelJobType* j
         .transfer_id   = info.transfer_id,
         .total         = (size_t) info.total_size,
         .last_progress = -1,
-        .ota           = ota,
+        .su            = su,
         .hash          = true, // digest the stream on the way in, no readback
         .sha           = PSA_HASH_OPERATION_INIT,
     };
@@ -380,25 +363,18 @@ static bool selfupdate_from_transfer(bmcloud_ws_t* ws, const BmChannelJobType* j
         goto out;
     }
 
-    if (esp_ota_end(ota) != ESP_OK)
-    {
-        why = "ota end failed";
+    // validates the image and flips the boot partition
+    if (!selfupdate_end(su, &why))
         goto out;
-    }
+    su      = NULL;  // consumed by a successful end
+    sink.su = NULL;
 
-    if (esp_ota_set_boot_partition(part) != ESP_OK)
-    {
-        why = "boot partition select failed";
-        goto out;
-    }
-
-    ESP_LOGI(TAG, "Staged %zu self-update bytes in %s", sink.written, part->label);
+    ESP_LOGI(TAG, "Staged %zu self-update bytes", sink.written);
     ok = true;
 
 out:
-    // both no-ops once their op finished successfully
     psa_hash_abort(&sink.sha);
-    esp_ota_abort(ota);
+    selfupdate_abort(su);  // NULL after a successful end
     *error = why;
     return ok;
 }

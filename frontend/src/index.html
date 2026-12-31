@@ -20,6 +20,7 @@
         <button class="tab-button active" data-tab="flash">📥 Flash Firmware</button>
         <button class="tab-button" data-tab="networks">📶 Network Settings</button>
         <button class="tab-button" data-tab="settings">⚙️ Hardware Settings</button>
+        <button class="tab-button" data-tab="update">⬆️ Stand Update</button>
         <!-- BMCLOUD:BEGIN -->
         <button class="tab-button" data-tab="cloud">🔑 Cloud Settings</button>
         <!-- BMCLOUD:END -->
@@ -160,6 +161,25 @@
                 <button type='button' class='btn-secondary' id='defaultPinsBtn'>Default Pins</button>
             </form>
             <div id='pinsStatus'></div>
+        </div>
+    </div>
+    <!-- Stand Update Tab Content -->
+    <div class="tab-content" id="update-tab">
+        <div class='settings-form'>
+            <h2>Update the Probe Itself</h2>
+            <p style="color:#b45309;">Flashes the probe's own firmware and reboots it. The DUT is not touched.
+                A failed update rolls back to the running firmware automatically.</p>
+            <div class='drop-zone' id='otaDropZone'>
+                <div class='drop-zone-text'>📁 Drag &amp; Drop the probe image here</div>
+                <div class='drop-zone-hint'>or click to browse (.bin)</div>
+            </div>
+            <input type='file' id='otaFileInput' accept='.bin' style='display: none;'>
+            <div id='otaFileInfo' class='file-info' style='display: none;'></div>
+            <button type='button' id='otaUploadBtn' disabled>Upload &amp; Update Probe</button>
+            <div id='otaStatus'></div>
+            <div class='progress' id='otaProgressContainer' style='display:none;'>
+                <div class='progress-bar' id='otaProgressBar'></div>
+            </div>
         </div>
     </div>
     <!-- BMCLOUD:BEGIN -->

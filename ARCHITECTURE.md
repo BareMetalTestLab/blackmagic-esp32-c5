@@ -193,7 +193,9 @@ How it runs:
   new image. A/B slots with rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`):
   the new image confirms itself at the end of init in `main.c` — until a
   real self-check exists, booting through every subsystem is the health
-  bar; a crash earlier reboots and rolls back to the previous slot. The flash →
+  bar; a crash earlier reboots and rolls back to the previous slot. The
+  same staging works without the cloud: the web UI's Stand Update tab
+  streams an image to `POST /ota` under the same rules. The flash →
   reboot → replay loop is broken server-side: the device announces its
   running version in `Capabilities` on every connect, so a device that
   already runs the pushed release is not re-pushed.
@@ -213,7 +215,7 @@ How it runs:
 
 ```mermaid
 flowchart TB
-    main["main/ — the application<br/>probe.c · network-*.c · console.c · nvs-config.c"]
+    main["main/ — the application<br/>probe.c · network-*.c · selfupdate.c · console.c · nvs-config.c"]
     plat["components/esp32-platform<br/>gdb-glue (rx stream + tx buffer) · platform.c · rtt_if"]
     bm["components/blackmagic (submodule)<br/>gdb_main · target drivers · rtt.c"]
     chan["components/bmcloud-channel<br/>protobuf encode/decode, zero-copy payload spans"]

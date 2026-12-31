@@ -163,7 +163,12 @@ static bool fw_drain(bmcloud_ws_t* ws, fw_sink_t* sink, const char** error)
     {
         if (bmcloud_ws_fw_transfer_error(ws) != NULL)
             break;
-        size_t n = bmcloud_ws_fw_transfer_read(ws, buffer, sizeof(buffer), FW_READ_TIMEOUT_MS);
+        // never take more than the job promised: a polluted stream must not
+        // push bytes past the image end
+        size_t want = sink->total - sink->written;
+        if (want > sizeof(buffer))
+            want = sizeof(buffer);
+        size_t n = bmcloud_ws_fw_transfer_read(ws, buffer, want, FW_READ_TIMEOUT_MS);
         if (n == 0)
             break;
         if (!fw_sink_write(sink, buffer, n, error))

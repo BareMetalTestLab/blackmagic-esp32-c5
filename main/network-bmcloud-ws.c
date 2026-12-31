@@ -414,6 +414,18 @@ static void ws_handle_frame(bmcloud_ws_t* ws, esp_websocket_event_data_t* data)
                  "Transfer %u begins: %llu bytes",
                  (unsigned) msg.as.begin.transfer_id,
                  (unsigned long long) msg.as.begin.total_size);
+        // fw_id 0 means the previous transfer was abandoned by a reset;
+        // whatever it left buffered is stale and would poison this drain.
+        // Nobody can sit on the buffer here: fw_feed runs in this same task
+        // and the job loop has not woken for this transfer yet.
+        if (ws->fw_id == 0 && xStreamBufferBytesAvailable(ws->fw_stream) > 0)
+        {
+            ESP_LOGW(TAG,
+                     "Transfer %u begins over %u stale bytes, dropped",
+                     (unsigned) msg.as.begin.transfer_id,
+                     (unsigned) xStreamBufferBytesAvailable(ws->fw_stream));
+            xStreamBufferReset(ws->fw_stream);
+        }
         ws->fw_id       = msg.as.begin.transfer_id;
         ws->fw_total    = msg.as.begin.total_size;
         ws->fw_rx_bytes = 0;
@@ -442,6 +454,19 @@ static void ws_handle_frame(bmcloud_ws_t* ws, esp_websocket_event_data_t* data)
                      (unsigned long long) msg.as.chunk.offset,
                      (unsigned long long) ws->fw_rx_bytes);
             ws->fw_error = "chunk offset mismatch";
+            break;
+        }
+        if (msg.as.chunk.offset + msg.as.chunk.data_len > ws->fw_total)
+        {
+            // a resent tail mis-tagged as this transfer would otherwise sail
+            // through the offset check and corrupt the image
+            ESP_LOGE(TAG,
+                     "Transfer %u chunk overruns the declared size: %llu + %zu > %llu",
+                     (unsigned) msg.as.chunk.transfer_id,
+                     (unsigned long long) msg.as.chunk.offset,
+                     msg.as.chunk.data_len,
+                     (unsigned long long) ws->fw_total);
+            ws->fw_error = "chunk overruns transfer";
             break;
         }
         fw_feed(ws, msg.as.chunk.data, msg.as.chunk.data_len);
@@ -835,6 +860,11 @@ void bmcloud_ws_fw_transfer_reset(bmcloud_ws_t* ws)
     // the handler may sit in a bounded stream send: retry until it lets go
     for (int i = 0; i < WS_ACK_TIMEOUT_MS / 100 && xStreamBufferReset(ws->fw_stream) != pdPASS; i++)
         vTaskDelay(pdMS_TO_TICKS(100));
+    if (xStreamBufferBytesAvailable(ws->fw_stream) > 0)
+        // the next TransferBegin drops the residue; this names the culprit
+        ESP_LOGW(TAG,
+                 "Transfer reset left %u bytes buffered",
+                 (unsigned) xStreamBufferBytesAvailable(ws->fw_stream));
 
     ws->fw_error = NULL;
     ws->fw_end   = false;

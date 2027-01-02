@@ -1,10 +1,14 @@
 name: Stand test (bmcloud)
 
 # Flashes the freshly built firmware into the real stand over bmcloud and
-# verifies the reboot. Manual only: the stand must be online; the
-# BMCLOUD_API_TOKEN secret is required, the stand is esp32-ci-stand.
+# verifies the reboot. The stand must be online; the BMCLOUD_API_TOKEN
+# secret is required, the stand is esp32-ci-stand.
+# Auto-runs on pushes to bootloader while the branch is being checked;
+# dispatch from main once it lands there.
 on:
   workflow_dispatch:
+  push:
+    branches: [bootloader]
 
 permissions:
   contents: read
@@ -12,6 +16,10 @@ permissions:
 jobs:
   selfupdate:
     runs-on: ubuntu-latest
+    # One hardware stand: a newer push cancels the run that holds it.
+    concurrency:
+      group: stand-test
+      cancel-in-progress: true
     env:
       IDF_VERSION: v6.1
       IDF_TARGET: esp32c5

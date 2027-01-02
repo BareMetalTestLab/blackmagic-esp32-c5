@@ -28,12 +28,8 @@ epoch=$(bmc_socket_epoch)
 bmc_flash "$fw" self
 bmc_wait_reboot "$epoch" 180
 
-# The first WSS after a reboot can be short-lived (Wi-Fi still settling) and
-# a stream open is not replayed on reconnect: let the socket hold before opening.
-sleep 10
-bmc_wait_online 30
 s=$(bmc_stream_open self)
-bmc_stream_expect "$s" 'Log stream' 60
+bmc_stream_expect "$s" 'Log stream' 30
 bmc_stream_close "$s"
 
 echo 'selfupdate passed'

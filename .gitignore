@@ -23,6 +23,9 @@ build*/
 *.out
 *.exe # For any host-side utilities compiled on Windows
 
+# Fetched bmcloud client library (test/bmc.sh)
+test/bmc.sh
+
 # ESP-IDF specific build outputs
 *.bin
 *.elf

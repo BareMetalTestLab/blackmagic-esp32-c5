@@ -17,7 +17,7 @@ jobs:
       matrix:
         target: [esp32c6, esp32c5]
     env:
-      IDF_VERSION: v5.5.2
+      IDF_VERSION: v6.1
       # Export IDF_TARGET so CMake project() name becomes blackmagic-esp32c6/esp32c5
       IDF_TARGET: ${{ matrix.target }}
     steps:

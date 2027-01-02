@@ -1,0 +1,61 @@
+name: Stand test (bmcloud)
+
+# Flashes the freshly built firmware into the real stand over bmcloud and
+# verifies the reboot. Manual only: the stand must be online; the
+# BMCLOUD_API_TOKEN secret is required, the stand is esp32-ci-stand.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  selfupdate:
+    runs-on: ubuntu-latest
+    env:
+      IDF_VERSION: v6.1
+      IDF_TARGET: esp32c5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup Node.js (frontend build inside CMake)
+        uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+
+      - name: Cache ESP-IDF
+        id: idf-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/esp-idf
+            ~/.espressif
+          key: esp-idf-${{ env.IDF_VERSION }}-${{ env.IDF_TARGET }}
+
+      - name: Clone ESP-IDF
+        if: steps.idf-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --recursive --depth 1 --branch "$IDF_VERSION" \
+            https://github.com/espressif/esp-idf.git ~/esp-idf
+
+      - name: Install ESP-IDF tools
+        run: ~/esp-idf/install.sh ${{ env.IDF_TARGET }}
+
+      - name: Build firmware
+        shell: bash
+        run: |
+          . ~/esp-idf/export.sh
+          idf.py set-target ${{ env.IDF_TARGET }}
+          idf.py build
+
+      - name: Run the hardware test
+        env:
+          BMCLOUD_API_TOKEN: ${{ secrets.BMCLOUD_API_TOKEN }}
+          DEVICE_NAME: esp32-ci-stand
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q jq
+          curl -fsSL https://bmcloud.ru/bmc.sh -o test/bmc.sh
+          ./test/selfupdate.sh

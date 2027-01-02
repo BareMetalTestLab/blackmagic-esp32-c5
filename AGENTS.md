@@ -22,6 +22,10 @@ transports, target ownership or the bmcloud channel.
   `third_party/nanopb`, `third_party/rtt`, `third_party/openocd-esp32`.
 - `components/bmcloud-channel/`, `bmcloud-pb/` — cloud transport and generated
   nanopb bindings.
+- `test/` — hardware tests over bmcloud: `selfupdate.sh` (self-flash the
+  freshly built firmware into the stand, wait for the reboot, read the log
+  stream; the `bmc.sh` verb library is fetched from the cloud itself,
+  `test/bmc.sh` is git-ignored).
 
 ## Wiring
 
